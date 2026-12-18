@@ -22,6 +22,12 @@ args = list(sys.argv[1:])
 if not args:
     args = ["serve", "--host", "0.0.0.0", "--port", "10000"]
 
+# Render may expose the Docker command with or without the CLI executable.
+# Avoid producing "jarvis jarvis serve ..." when an older dashboard setting
+# already includes the executable name.
+if args and args[0] == "jarvis":
+    args = args[1:]
+
 port = os.environ.get("PORT", "10000").strip() or "10000"
 args = _replace_port(args, port)
 

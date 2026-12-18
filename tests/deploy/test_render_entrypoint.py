@@ -95,3 +95,21 @@ def test_entrypoint_reports_missing_cloud_key_and_adds_bind_host(
     assert "OPENAI_API_KEY=missing" in result.stderr
     assert "OPENJARVIS_API_KEY=missing" in result.stderr
     assert "no provider API key is set" in result.stderr
+
+
+def test_entrypoint_accepts_legacy_command_with_leading_jarvis(
+    tmp_path: Path,
+) -> None:
+    result = _run_entrypoint(
+        tmp_path,
+        ["jarvis", "serve", "--host", "0.0.0.0", "--port", "8000"],
+        {"PORT": "10000", "OPENAI_API_KEY": "test-key"},
+    )
+
+    assert json.loads(result.stdout) == [
+        "serve",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "10000",
+    ]
