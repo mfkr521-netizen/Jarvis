@@ -10,7 +10,8 @@ ARG OPENJARVIS_LEADERBOARD_PUBLIC_ANON=
 
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" && \
+RUN --mount=type=cache,target=/root/.npm \
+    npm install --global "$(node -p 'require("./package.json").packageManager')" && \
     npm ci --ignore-scripts
 COPY frontend/ .
 RUN VITE_SUPABASE_ANON_KEY="${OPENJARVIS_LEADERBOARD_PUBLIC_ANON}" npm run build
@@ -23,8 +24,10 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 ENV PATH="/root/.cargo/bin:${PATH}"
+ENV CARGO_TARGET_DIR=/tmp/openjarvis-rust-target
 
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+RUN --mount=type=cache,target=/root/.cargo \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
         sh -s -- -y --profile minimal --default-toolchain none && \
     rustup toolchain install 1.89 --profile minimal && \
     rustup default 1.89
@@ -54,7 +57,9 @@ COPY configs/openjarvis/examples configs/openjarvis/examples
 COPY --from=frontend /src/openjarvis/server/static src/openjarvis/server/static/
 
 # Install the project itself without re-resolving dependencies.
-RUN uv pip install --system --no-deps . && \
+RUN --mount=type=cache,target=/root/.cargo \
+    --mount=type=cache,target=/tmp/openjarvis-rust-target \
+    uv pip install --system --no-deps . && \
     maturin build --release \
         --manifest-path rust/crates/openjarvis-python/Cargo.toml \
         --interpreter python3 \
