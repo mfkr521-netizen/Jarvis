@@ -71,11 +71,15 @@ def test_release_workflow_passes_updater_config_to_tauri() -> None:
     """The CLI and action must read the release override to sign updater artifacts."""
     workflow = DESKTOP_WORKFLOW.read_text(encoding="utf-8")
 
-    assert "createUpdaterArtifacts: true" in workflow
+    assert "SIGN_UPDATER: ${{ startsWith(github.ref, 'refs/tags/desktop-v')" in workflow
+    assert "createUpdaterArtifacts: process.env.SIGN_UPDATER === 'true'" in workflow
     assert "externalBin: ['binaries/ollama']" in workflow
     assert (
         "args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json"
         in workflow
     )
     assert "TAURI_CONFIG:" not in workflow
-    assert "uploadUpdaterJson: true" in workflow
+    assert (
+        "uploadUpdaterJson: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}"
+        in workflow
+    )

@@ -16,7 +16,9 @@ through the cloud engine.
 
 The Blueprint pins both the `PORT` environment variable and the server's
 `--port` argument to `10000`. Render's Docker command does not expand `$PORT`,
-so if you customize the service port, update both values in `render.yaml`.
+so if you customize the service port, update both values in `render.yaml`. The
+container startup log reports the effective port and whether the OpenAI and
+OpenJarvis API key variables are set; it never prints their values.
 
 The Blueprint deliberately requires one provider key. Render treats every
 `sync: false` environment variable as an input during initial creation, so

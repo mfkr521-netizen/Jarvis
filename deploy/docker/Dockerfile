@@ -82,8 +82,8 @@ USER openjarvis
 
 EXPOSE 8000
 
-# Keep `jarvis` as the image entrypoint so Docker and Compose command overrides
-# remain subcommands (for example, `docker run IMAGE serve ...`). Platforms
-# such as Render replace CMD while preserving this entrypoint.
-ENTRYPOINT ["jarvis"]
+# Keep Docker and Compose command overrides as `jarvis` subcommands while
+# logging startup configuration safely and honoring the platform's PORT.
+COPY deploy/docker/render-entrypoint.py /usr/local/bin/openjarvis-render-entrypoint.py
+ENTRYPOINT ["python", "/usr/local/bin/openjarvis-render-entrypoint.py"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]

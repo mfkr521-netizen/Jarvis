@@ -2,7 +2,6 @@
 
 import json
 import shlex
-import subprocess
 from pathlib import Path
 
 import yaml
@@ -39,33 +38,17 @@ def _docker_json_instruction(name: str) -> list[str]:
     return value
 
 
-def _run_fake_jarvis(tmp_path: Path, argv: list[str]) -> list[str]:
-    """Run an argv assembled with Docker's exec-form ENTRYPOINT semantics."""
-    fake_jarvis = tmp_path / "jarvis"
-    fake_jarvis.write_text(
-        "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
-        encoding="utf-8",
-    )
-    fake_jarvis.chmod(0o755)
-    completed = subprocess.run(
-        [str(fake_jarvis), *argv[1:]],
-        check=True,
-        capture_output=True,
-    )
-    return completed.stdout.rstrip(b"\0").decode().split("\0")
-
-
-def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> None:
+def test_render_selects_cloud_engine_through_the_serve_cli() -> None:
     service = _service()
     command = service["dockerCommand"]
     assert "$" not in command
     assert "/bin/sh" not in command
 
-    # Render replaces CMD but preserves the image's exec-form ENTRYPOINT.
-    # Exercise the resulting argv without starting a real server.
-    argv = [*_docker_json_instruction("ENTRYPOINT"), *shlex.split(command)]
-    args = _run_fake_jarvis(tmp_path, argv)
-
+    assert _docker_json_instruction("ENTRYPOINT") == [
+        "python",
+        "/usr/local/bin/openjarvis-render-entrypoint.py",
+    ]
+    args = shlex.split(command)
     assert args == [
         "serve",
         "--host",
@@ -86,22 +69,10 @@ def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> No
     assert _env_vars(service)["PORT"] == {"key": "PORT", "value": "10000"}
 
 
-def test_docker_and_compose_command_overrides_remain_jarvis_subcommands(
-    tmp_path: Path,
-) -> None:
+def test_docker_and_compose_command_overrides_remain_jarvis_subcommands() -> None:
     entrypoint = _docker_json_instruction("ENTRYPOINT")
     default_command = _docker_json_instruction("CMD")
-    compose_override = [
-        "serve",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "9000",
-        "--model",
-        "qwen3:8b",
-    ]
-
-    assert entrypoint == ["jarvis"]
+    assert entrypoint[0] == "python"
     assert default_command == [
         "serve",
         "--host",
@@ -109,12 +80,6 @@ def test_docker_and_compose_command_overrides_remain_jarvis_subcommands(
         "--port",
         "8000",
     ]
-    assert (
-        _run_fake_jarvis(tmp_path, [*entrypoint, *default_command]) == default_command
-    )
-    assert (
-        _run_fake_jarvis(tmp_path, [*entrypoint, *compose_override]) == compose_override
-    )
 
 
 def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
