@@ -20,19 +20,24 @@ esac
 
 NODE_NAME="node-v${NODE_VERSION}-linux-${NODE_ARCH}"
 NODE_ROOT="${HOME}/.local/node"
+CARGO_HOME="${HOME}/.cargo"
+RUSTUP_HOME="${HOME}/.rustup"
 mkdir -p "${NODE_ROOT}"
+mkdir -p "${CARGO_HOME}" "${RUSTUP_HOME}"
 curl --fail --location --silent --show-error \
     "https://nodejs.org/dist/v${NODE_VERSION}/${NODE_NAME}.tar.xz" \
     | tar -xJ -C "${NODE_ROOT}"
 
-export PATH="${NODE_ROOT}/${NODE_NAME}/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
+export CARGO_HOME RUSTUP_HOME
+export PATH="${NODE_ROOT}/${NODE_NAME}/bin:${CARGO_HOME}/bin:${HOME}/.local/bin:${PATH}"
 command -v uv >/dev/null || {
     echo "uv is required; install it in the Render environment before building." >&2
     exit 1
 }
-
-curl --proto '=https' --tlsv1.2 --silent --show-error https://sh.rustup.rs \
-    | sh -s -- -y --profile minimal --default-toolchain none
+command -v rustup >/dev/null || {
+    echo "rustup is required to build the OpenJarvis Rust extension." >&2
+    exit 1
+}
 rustup toolchain install "${RUST_VERSION}" --profile minimal
 rustup default "${RUST_VERSION}"
 
