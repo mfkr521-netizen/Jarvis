@@ -7,7 +7,7 @@ import {
   resetInferenceSource,
   type SetupStatus,
 } from '../lib/api';
-import { useAppStore } from '../lib/store';
+import { DEFAULT_CHAT_MODEL, useAppStore } from '../lib/store';
 import { isEmbedOnlyModel } from '../lib/model-capabilities';
 import { InferenceRecoveryButton, InferenceSourceSetup } from './InferenceSourceSetup';
 
@@ -103,11 +103,12 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
         store.setModels(models);
         store.setModelsLoading(false);
         const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));
-        const recommended = rec.model && chatModels.some((m) => m.id === rec.model)
-          ? rec.model
-          : chatModels[0]?.id || '';
-        if (recommended && !hadSelection) {
-          store.setSelectedModel(recommended);
+        const preferred = chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL)?.id
+          || (rec.model && chatModels.some((m) => m.id === rec.model) ? rec.model : '')
+          || chatModels[0]?.id
+          || '';
+        if (preferred && !hadSelection) {
+          store.setSelectedModel(preferred);
         }
       } catch {
         // Non-fatal: store.setModels auto-selects on later fetch, and
