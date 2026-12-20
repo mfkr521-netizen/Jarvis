@@ -26,7 +26,10 @@ curl --fail --location --silent --show-error \
     | tar -xJ -C "${NODE_ROOT}"
 
 export PATH="${NODE_ROOT}/${NODE_NAME}/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
-python -m pip install --user uv
+command -v uv >/dev/null || {
+    echo "uv is required; install it in the Render environment before building." >&2
+    exit 1
+}
 
 curl --proto '=https' --tlsv1.2 --silent --show-error https://sh.rustup.rs \
     | sh -s -- -y --profile minimal --default-toolchain none
