@@ -45,15 +45,6 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
-    name: 'Anthropic',
-    envKey: 'ANTHROPIC_API_KEY',
-    models: [
-      { id: 'claude-sonnet-4-6', desc: 'Claude Sonnet 4.6 — balanced' },
-      { id: 'claude-opus-4-6', desc: 'Claude Opus 4.6 — most capable' },
-      { id: 'claude-haiku-4-5', desc: 'Claude Haiku 4.5 — fastest' },
-    ],
-  },
-  {
     name: 'Google',
     envKey: 'GEMINI_API_KEY',
     models: [
@@ -67,7 +58,6 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     envKey: 'OPENROUTER_API_KEY',
     models: [
       { id: 'openrouter/auto', desc: 'Auto — best model for the task' },
-      { id: 'openrouter/anthropic/claude-sonnet-4.5', desc: 'Claude Sonnet 4.5 via OpenRouter' },
       { id: 'openrouter/deepseek/deepseek-r1-0528', desc: 'DeepSeek R1 via OpenRouter' },
     ],
   },

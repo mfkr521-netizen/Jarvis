@@ -30,8 +30,7 @@ to a model that provider serves, and replace the secret in your own Blueprint.
 The configured `GEMINI_API_KEY` is also used for automatic cloud speech
 recognition and voice output when local speech backends are unavailable. These
 speech requests use Gemini API quota and billing. Chat model selection is
-independent: to use Claude, add an Anthropic API key in the app's **Settings**
-and select a Claude model in the chat model picker.
+independent, so you can keep using Gemini for chat while speech is enabled.
 
 ## Storage and free-instance limits
 
