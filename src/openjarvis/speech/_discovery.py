@@ -14,6 +14,7 @@ DISCOVERY_ORDER = [
     "faster-whisper",
     "openai",
     "deepgram",
+    "google",
 ]
 
 
