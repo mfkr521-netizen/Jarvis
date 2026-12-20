@@ -32,17 +32,17 @@ port = os.environ.get("PORT", "10000").strip() or "10000"
 args = _replace_port(args, port)
 
 provider_keys = (
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
+    "ANTHROPIC_API_KEY",
     "OPENROUTER_API_KEY",
 )
 provider_key_set = any(os.environ.get(key) for key in provider_keys)
 print(
     "OpenJarvis container startup: "
     f"PORT={port}, "
-    f"OPENAI_API_KEY={'set' if os.environ.get('OPENAI_API_KEY') else 'missing'}, "
+    f"GEMINI_API_KEY={'set' if os.environ.get('GEMINI_API_KEY') else 'missing'}, "
+    f"GOOGLE_API_KEY={'set' if os.environ.get('GOOGLE_API_KEY') else 'missing'}, "
     "OPENJARVIS_API_KEY="
     f"{'set' if os.environ.get('OPENJARVIS_API_KEY') else 'missing'}",
     file=sys.stderr,
@@ -59,7 +59,7 @@ if "serve" in args:
     if cloud_requested and not provider_key_set:
         print(
             "OpenJarvis startup: cloud inference is configured but no provider "
-            "API key is set. Set OPENAI_API_KEY or another supported provider key.",
+            "API key is set. Set GEMINI_API_KEY or another supported provider key.",
             file=sys.stderr,
             flush=True,
         )

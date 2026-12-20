@@ -53,7 +53,7 @@ def test_entrypoint_uses_platform_port_and_logs_secret_presence_only(
         ["serve", "--host", "0.0.0.0", "--port", "8000", "--engine", "cloud"],
         {
             "PORT": "10000",
-            "OPENAI_API_KEY": "openai-secret-value",
+            "GEMINI_API_KEY": "gemini-secret-value",
             "OPENJARVIS_API_KEY": "jarvis-secret-value",
         },
     )
@@ -68,9 +68,10 @@ def test_entrypoint_uses_platform_port_and_logs_secret_presence_only(
         "cloud",
     ]
     assert "PORT=10000" in result.stderr
-    assert "OPENAI_API_KEY=set" in result.stderr
+    assert "GEMINI_API_KEY=set" in result.stderr
+    assert "GOOGLE_API_KEY=missing" in result.stderr
     assert "OPENJARVIS_API_KEY=set" in result.stderr
-    assert "openai-secret-value" not in result.stderr
+    assert "gemini-secret-value" not in result.stderr
     assert "jarvis-secret-value" not in result.stderr
 
 
@@ -92,7 +93,8 @@ def test_entrypoint_reports_missing_cloud_key_and_adds_bind_host(
         "--host",
         "0.0.0.0",
     ]
-    assert "OPENAI_API_KEY=missing" in result.stderr
+    assert "GEMINI_API_KEY=missing" in result.stderr
+    assert "GOOGLE_API_KEY=missing" in result.stderr
     assert "OPENJARVIS_API_KEY=missing" in result.stderr
     assert "no provider API key is set" in result.stderr
 
@@ -103,7 +105,7 @@ def test_entrypoint_accepts_legacy_command_with_leading_jarvis(
     result = _run_entrypoint(
         tmp_path,
         ["jarvis", "serve", "--host", "0.0.0.0", "--port", "8000"],
-        {"PORT": "10000", "OPENAI_API_KEY": "test-key"},
+        {"PORT": "10000", "GEMINI_API_KEY": "test-key"},
     )
 
     assert json.loads(result.stdout) == [
