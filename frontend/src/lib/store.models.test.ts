@@ -67,6 +67,18 @@ describe('setModels', () => {
     expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
   });
 
+  it('replaces an already selected NVIDIA model with Gemini Flash', async () => {
+    const { useAppStore } = await import('./store');
+
+    useAppStore.getState().setSelectedModel('nvidia/nemotron');
+    useAppStore.getState().setModels([
+      model('nvidia/nemotron'),
+      model('gemini-2.5-flash'),
+    ]);
+
+    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+  });
+
   it('clears a missing selection when no chat fallback exists', async () => {
     const { useAppStore } = await import('./store');
     useAppStore.getState().setSelectedModel('deleted-chat-model');

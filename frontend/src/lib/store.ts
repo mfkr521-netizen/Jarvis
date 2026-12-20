@@ -507,8 +507,17 @@ export const useAppStore = create<AppState>((set, get) => {
         const currentMissing =
           !!state.selectedModel &&
           !models.some((m) => m.id === state.selectedModel);
+        const staleNvidiaSelection =
+          !!state.selectedModel &&
+          (state.selectedModel.startsWith('nvidia/') ||
+            state.selectedModel.includes('nemotron'));
 
-        if (!state.selectedModel || currentIsBad || currentMissing) {
+        if (
+          !state.selectedModel ||
+          currentIsBad ||
+          currentMissing ||
+          (preferred === DEFAULT_CHAT_MODEL && staleNvidiaSelection)
+        ) {
           // Prefer a real chat model. If none exist, clear a bad/missing
           // selection rather than keeping an embed-only id that 400s on chat.
           return {
