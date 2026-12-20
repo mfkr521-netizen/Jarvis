@@ -494,10 +494,10 @@ export const useAppStore = create<AppState>((set, get) => {
         // chat". Prefer a real chat model for selection / fallback.
         const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));
         const preferred =
+          chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL)?.id ||
           (state.settings.defaultModel &&
             chatModels.some((m) => m.id === state.settings.defaultModel) &&
             state.settings.defaultModel) ||
-          chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL)?.id ||
           chatModels[0]?.id ||
           models.find((m) => !isEmbedOnlyModel(m.id))?.id ||
           '';

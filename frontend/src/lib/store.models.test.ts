@@ -52,6 +52,21 @@ describe('setModels', () => {
     expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
   });
 
+  it('prefers Gemini Flash over a stale saved model preference', async () => {
+    localStorage.setItem(
+      'openjarvis-settings',
+      JSON.stringify({ defaultModel: 'nvidia/nemotron' }),
+    );
+    const { useAppStore } = await import('./store');
+
+    useAppStore.getState().setModels([
+      model('nvidia/nemotron'),
+      model('gemini-2.5-flash'),
+    ]);
+
+    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+  });
+
   it('clears a missing selection when no chat fallback exists', async () => {
     const { useAppStore } = await import('./store');
     useAppStore.getState().setSelectedModel('deleted-chat-model');
