@@ -18,6 +18,8 @@ import type { ManagedAgent } from './api';
 import { isEmbedOnlyModel } from './model-capabilities';
 import { serializeToolCallArguments } from './tool-call';
 
+const DEFAULT_CHAT_MODEL = 'gemini-2.5-flash';
+
 export interface CachedConnector {
   connector_id: string;
   display_name: string;
@@ -495,6 +497,7 @@ export const useAppStore = create<AppState>((set, get) => {
           (state.settings.defaultModel &&
             chatModels.some((m) => m.id === state.settings.defaultModel) &&
             state.settings.defaultModel) ||
+          chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL)?.id ||
           chatModels[0]?.id ||
           models.find((m) => !isEmbedOnlyModel(m.id))?.id ||
           '';
