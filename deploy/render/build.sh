@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+NODE_VERSION="22.23.0"
+RUST_VERSION="1.89"
+
+case "$(uname -m)" in
+    x86_64)
+        NODE_ARCH="x64"
+        ;;
+    aarch64|arm64)
+        NODE_ARCH="arm64"
+        ;;
+    *)
+        echo "Unsupported build architecture: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
+
+NODE_NAME="node-v${NODE_VERSION}-linux-${NODE_ARCH}"
+NODE_ROOT="${HOME}/.local/node"
+mkdir -p "${NODE_ROOT}"
+curl --fail --location --silent --show-error \
+    "https://nodejs.org/dist/v${NODE_VERSION}/${NODE_NAME}.tar.xz" \
+    | tar -xJ -C "${NODE_ROOT}"
+
+export PATH="${NODE_ROOT}/${NODE_NAME}/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
+python -m pip install --user uv
+
+curl --proto '=https' --tlsv1.2 --silent --show-error https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain none
+rustup toolchain install "${RUST_VERSION}" --profile minimal
+rustup default "${RUST_VERSION}"
+
+cd "${ROOT_DIR}/frontend"
+npm install --global "$(node -p 'require("./package.json").packageManager')"
+npm ci --ignore-scripts
+npm run build
+
+cd "${ROOT_DIR}"
+uv sync --frozen --no-dev --extra server --extra inference-google --group desktop-native
+.venv/bin/python -c "import openjarvis_rust"
+test -s src/openjarvis/server/static/index.html

@@ -1,6 +1,5 @@
 """Render Blueprint stays aligned with settings the server consumes."""
 
-import json
 import shlex
 from pathlib import Path
 
@@ -10,7 +9,6 @@ from openjarvis.cli.serve import serve
 
 RENDER_BLUEPRINT = Path(__file__).resolve().parents[2] / "render.yaml"
 RENDER_DOC = Path(__file__).resolve().parents[2] / "docs/deployment/render.md"
-DOCKERFILE = Path(__file__).resolve().parents[2] / "deploy/docker/Dockerfile"
 
 
 def _service() -> dict:
@@ -24,32 +22,11 @@ def _env_vars(service: dict) -> dict[str, dict]:
     return {item["key"]: item for item in service["envVars"]}
 
 
-def _docker_json_instruction(name: str) -> list[str]:
-    prefix = f"{name} "
-    instructions = [
-        line.removeprefix(prefix)
-        for line in DOCKERFILE.read_text(encoding="utf-8").splitlines()
-        if line.startswith(prefix)
-    ]
-    assert len(instructions) == 1
-    value = json.loads(instructions[0])
-    assert isinstance(value, list)
-    assert all(isinstance(item, str) for item in value)
-    return value
-
-
 def test_render_selects_cloud_engine_through_the_serve_cli() -> None:
     service = _service()
-    command = service["dockerCommand"]
-    assert "$" not in command
-    assert "/bin/sh" not in command
-
-    assert _docker_json_instruction("ENTRYPOINT") == [
-        "python",
-        "/usr/local/bin/openjarvis-render-entrypoint.py",
-    ]
-    args = shlex.split(command)
+    args = shlex.split(service["startCommand"])
     assert args == [
+        ".venv/bin/jarvis",
         "serve",
         "--host",
         "0.0.0.0",
@@ -60,26 +37,14 @@ def test_render_selects_cloud_engine_through_the_serve_cli() -> None:
         "--model",
         "gemini-2.5-flash",
     ]
-    parsed = serve.make_context("serve", args[1:])
+    parsed = serve.make_context("serve", args[2:])
     assert parsed.params["host"] == "0.0.0.0"
     assert parsed.params["port"] == 10000
     assert parsed.params["engine_key"] == "cloud"
     assert parsed.params["model_name"] == "gemini-2.5-flash"
     assert "OPENJARVIS_ENGINE" not in _env_vars(service)
     assert _env_vars(service)["PORT"] == {"key": "PORT", "value": "10000"}
-
-
-def test_docker_and_compose_command_overrides_remain_jarvis_subcommands() -> None:
-    entrypoint = _docker_json_instruction("ENTRYPOINT")
-    default_command = _docker_json_instruction("CMD")
-    assert entrypoint[0] == "python"
-    assert default_command == [
-        "serve",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8000",
-    ]
+    assert service["buildCommand"] == "bash deploy/render/build.sh"
 
 
 def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
@@ -99,8 +64,10 @@ def test_render_contract_requires_one_supported_cloud_provider() -> None:
     service = _service()
     env = _env_vars(service)
 
-    assert service["runtime"] == "docker"
-    assert service["dockerfilePath"] == "./deploy/docker/Dockerfile"
+    assert service["runtime"] == "python"
+    assert (RENDER_BLUEPRINT.parents[0] / ".python-version").read_text(
+        encoding="utf-8"
+    ).strip() == "3.12.16"
     assert service["healthCheckPath"] == "/health"
     assert env["GEMINI_API_KEY"] == {"key": "GEMINI_API_KEY", "sync": False}
     # Every sync:false entry is mandatory during initial Blueprint creation.
@@ -116,7 +83,7 @@ def test_render_free_tier_ephemeral_storage_is_explicitly_documented() -> None:
 
     assert service["plan"] == "free"
     assert "disk" not in service
-    assert env["OPENJARVIS_HOME"]["value"] == "/home/openjarvis/.openjarvis"
+    assert env["OPENJARVIS_HOME"]["value"] == "/opt/render/.openjarvis"
     assert "ephemeral" in docs
     assert "lost" in docs
     assert "persistent disk" in docs

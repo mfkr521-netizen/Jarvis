@@ -1,21 +1,17 @@
 # Render Blueprint for the OpenJarvis FastAPI server.
-# Deploys src/openjarvis/server/app.py via deploy/docker/Dockerfile.
+# Deploys the OpenJarvis API server through Render's native Python runtime.
 # Apply at: https://dashboard.render.com/blueprint/new?repo=https://github.com/open-jarvis/OpenJarvis
 services:
   - type: web
     name: openjarvis-server
-    runtime: docker
+    runtime: python
     plan: free
     region: oregon
-    dockerfilePath: ./deploy/docker/Dockerfile
-    dockerContext: .
-    # Override the Dockerfile CMD while preserving its `jarvis` entrypoint.
-    # Render's default web-service port is 10000. Pin PORT and the CLI argument
-    # to that same value because Docker commands do not interpolate `$PORT`.
+    buildCommand: bash deploy/render/build.sh
     # Pin a cloud model as well as the engine. The repository's default model
     # is local-only, so omitting this would make `jarvis serve` reject the
     # otherwise healthy cloud engine during startup.
-    dockerCommand: serve --host 0.0.0.0 --port 10000 --engine cloud --model gemini-2.5-flash
+    startCommand: .venv/bin/jarvis serve --host 0.0.0.0 --port 10000 --engine cloud --model gemini-2.5-flash
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -23,8 +19,8 @@ services:
       # bundled local backends (Ollama/vLLM) cannot run here. The command above
       # selects the Google Gemini-backed cloud engine and a model it can serve.
 
-      # Keep Render's expected public port aligned with the fixed Docker
-      # command above. Change both values together when customizing the port.
+      # Keep Render's expected public port aligned with the server command
+      # above. Change both values together when customizing the port.
       - key: PORT
         value: "10000"
 
@@ -42,4 +38,4 @@ services:
       # directory is lost on every restart, spin-down, or deploy. See
       # docs/deployment/render.md before storing credentials or durable state.
       - key: OPENJARVIS_HOME
-        value: /home/openjarvis/.openjarvis
+        value: /opt/render/.openjarvis

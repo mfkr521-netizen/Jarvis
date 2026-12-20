@@ -1,9 +1,11 @@
 # Deploy on Render
 
-The repository's `render.yaml` is a minimal Render Blueprint for the
-OpenJarvis API server. It builds `deploy/docker/Dockerfile`, binds the server to
-Render's default web-service port (`10000`), and uses Google's `gemini-2.5-flash`
-through the cloud engine.
+The repository's `render.yaml` is a Render Blueprint for the OpenJarvis API
+server using Render's native Python runtime. Its build script installs the
+pinned Node.js and Rust toolchains, builds the frontend and Rust extension, and
+installs the Python server dependencies. The service binds to Render's default
+web-service port (`10000`) and uses Google's `gemini-2.5-flash` through the
+cloud engine.
 
 ## Create the service
 
@@ -15,30 +17,28 @@ through the cloud engine.
    send it as `Authorization: Bearer <key>` with API requests.
 
 The Blueprint pins both the `PORT` environment variable and the server's
-`--port` argument to `10000`. Render's Docker command does not expand `$PORT`,
-so if you customize the service port, update both values in `render.yaml`. The
-container startup log reports the effective port and whether the Gemini and
-OpenJarvis API key variables are set; it never prints their values.
+`--port` argument to `10000`. If you customize the service port, update both
+values in `render.yaml`.
 
 The Blueprint deliberately requires one provider key. Render treats every
 `sync: false` environment variable as an input during initial creation, so
 listing every optional cloud provider would incorrectly require credentials
 for all of them. To use another provider, install its corresponding OpenJarvis
-inference extra in the image, change `--model` to a model that provider serves,
-and replace the secret in your own Blueprint.
+inference extra in `deploy/render/build.sh`, change `--model` in `render.yaml`
+to a model that provider serves, and replace the secret in your own Blueprint.
 
 ## Storage and free-instance limits
 
 !!! warning "Free instances do not preserve OpenJarvis data"
     Render's free web-service filesystem is ephemeral. Everything written to
-    `/home/openjarvis/.openjarvis` — including configuration, credentials,
+    `/opt/render/.openjarvis` — including configuration, credentials,
     connector tokens, local databases, and learned state — is lost whenever
     the service restarts, spins down, or redeploys. Free instances also spin
     down after periods without inbound traffic and are not suitable for
     production or durable personal-assistant state.
 
 For durable state, upgrade the service to a paid instance and attach a
-persistent disk at `/home/openjarvis/.openjarvis`, or configure the relevant
+persistent disk at `/opt/render/.openjarvis`, or configure the relevant
 feature to use an external managed datastore. Only data below a persistent
 disk's mount path survives a restart; attaching a disk elsewhere does not
 preserve the default OpenJarvis home.
