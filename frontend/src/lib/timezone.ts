@@ -1,3 +1,5 @@
+import { accountStorageKey } from './account-storage';
+
 // ---------------------------------------------------------------------------
 // The user's time zone, sent to the server so answers use local time.
 // ---------------------------------------------------------------------------
@@ -35,7 +37,7 @@ export function resolveTimeZone(setting: string | undefined): string {
 export function timeZoneHeaders(): Record<string, string> {
   let setting = '';
   try {
-    const raw = localStorage.getItem('openjarvis-settings');
+    const raw = localStorage.getItem(accountStorageKey('openjarvis-settings'));
     if (raw) setting = String(JSON.parse(raw).timeZone || '');
   } catch {
     setting = '';

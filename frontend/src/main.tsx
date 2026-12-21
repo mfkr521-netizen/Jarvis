@@ -4,7 +4,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, HashRouter } from 'react-router';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import App from './App';
+import { GoogleLoginScreen } from './components/GoogleLoginScreen';
+import { accountStorageKey, setActiveAccount } from './lib/account-storage';
 import { initApiBase } from './lib/api';
 import { initAnalytics } from './lib/analytics';
 import './index.css';
@@ -14,7 +15,7 @@ const isJarvizAndroid =
 
 function applyTheme() {
   try {
-    const raw = localStorage.getItem('openjarvis-settings');
+    const raw = localStorage.getItem(accountStorageKey('openjarvis-settings'));
     const settings = raw ? JSON.parse(raw) : {};
     const theme = settings.theme || (isJarvizAndroid ? 'dark' : 'system');
     if (theme === 'dark') {
@@ -32,18 +33,74 @@ if (isJarvizAndroid) {
   document.documentElement.classList.add('jarviz-android');
 }
 
-applyTheme();
+const root = createRoot(document.getElementById('root')!);
 
-// Fetch the API base URL from the Tauri backend before rendering.
-// This ensures JARVIS_PORT is defined in one place (the Rust backend).
-// In non-Tauri environments this is a no-op.
-initApiBase().finally(() => {
-  // Kick off analytics init in the background — it's never awaited so
-  // a slow/failed identity fetch never delays UI render.
+function renderLogin(
+  message: string,
+  showLogin: boolean,
+  onRetry?: () => void,
+): void {
+  root.render(
+    <StrictMode>
+      <ErrorBoundary>
+        <GoogleLoginScreen
+          message={message}
+          showLogin={showLogin}
+          onRetry={onRetry}
+        />
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+async function bootstrap(): Promise<void> {
+  await initApiBase();
+  if (!isJarvizAndroid && !window.__TAURI_INTERNALS__) {
+    try {
+      const response = await fetch('/api/auth/session', {
+        credentials: 'same-origin',
+      });
+      if (response.status === 404) {
+        setActiveAccount(null);
+      } else if (!response.ok) {
+        throw new Error(`Authentication check failed (${response.status})`);
+      } else if ((response.headers.get('content-type') || '').includes('application/json')) {
+        const session = await response.json() as {
+          enabled?: boolean;
+          authenticated?: boolean;
+          subject?: string | null;
+        };
+        if (session.enabled) {
+          if (session.authenticated && session.subject) {
+            setActiveAccount(session.subject);
+          } else {
+            setActiveAccount(null);
+            renderLogin('Sign in to access your Jarvis account.', true);
+            return;
+          }
+        } else {
+          setActiveAccount(null);
+        }
+      } else {
+        setActiveAccount(null);
+      }
+    } catch (error) {
+      renderLogin(
+        error instanceof Error ? error.message : 'Could not verify your session.',
+        false,
+        () => { void bootstrap(); },
+      );
+      return;
+    }
+  } else {
+    setActiveAccount(null);
+  }
+
+  applyTheme();
   void initAnalytics();
-
+  const { default: App } = await import('./App');
   const Router = isJarvizAndroid ? HashRouter : BrowserRouter;
-  createRoot(document.getElementById('root')!).render(
+  root.render(
     <StrictMode>
       <ErrorBoundary>
         <Router>
@@ -52,4 +109,6 @@ initApiBase().finally(() => {
       </ErrorBoundary>
     </StrictMode>,
   );
-});
+}
+
+void bootstrap();

@@ -295,11 +295,54 @@ def create_app(
     app.state.channel_bridge = channel_bridge
     app.state.config = config
     app.state._memory_backend_lock = threading.Lock()
-    app.state.memory_backend = memory_backend
+    from openjarvis.server.auth_sessions import google_auth_enabled
+    from openjarvis.server.tenant_services import (
+        TenantScopedMemoryBackend,
+        TenantScopedMemoryService,
+    )
+
+    multiuser_enabled = google_auth_enabled(api_key)
+    if multiuser_enabled and agent_scheduler is not None:
+        raise ValueError(
+            "The shared agent scheduler cannot run with multi-user authentication"
+        )
+    if multiuser_enabled:
+        app.state.memory_backend = (
+            memory_backend
+            if isinstance(memory_backend, TenantScopedMemoryBackend)
+            else TenantScopedMemoryBackend(
+                memory_backend,
+                config,
+                require_tenant=True,
+            )
+        )
+    else:
+        app.state.memory_backend = memory_backend
     app.state._owns_memory_backend = bool(own_memory_backend)
-    app.state.memory_service = memory_service
+    app.state.memory_service = (
+        TenantScopedMemoryService(
+            memory_service,
+            config,
+            engine,
+            model,
+            require_tenant=True,
+        )
+        if multiuser_enabled
+        else memory_service
+    )
     app.state.speech_backend = speech_backend
-    app.state.agent_manager = agent_manager
+    if multiuser_enabled:
+        if config is not None and config.agent_manager.enabled:
+            from openjarvis.server.tenant_services import TenantScopedAgentManager
+
+            app.state.agent_manager = TenantScopedAgentManager(
+                agent_manager,
+                require_tenant=True,
+            )
+        else:
+            app.state.agent_manager = None
+    else:
+        app.state.agent_manager = agent_manager
     app.state.agent_scheduler = agent_scheduler
     # Security primitives for the managed-agent HTTP/SSE routes
     # (agent_manager_routes.py). Previously never passed here at all, so
@@ -435,13 +478,25 @@ def create_app(
     # collector the single writer is what makes the dual code path safe; only
     # the telemetry store is bus-subscribed (see system/builder.py).
     app.state.trace_store = None
+    app.state.tenant_trace_stores = {}
+    app.state.tenant_trace_store_lock = threading.Lock()
     try:
         from openjarvis.core.config import load_config
-        from openjarvis.traces.store import TraceStore
 
         cfg = config if config is not None else load_config()
         if cfg.traces.enabled:
-            app.state.trace_store = TraceStore(db_path=cfg.traces.db_path)
+            if multiuser_enabled:
+                from openjarvis.server.tenant_services import TenantScopedTraceStore
+
+                app.state.trace_store = TenantScopedTraceStore(
+                    None,
+                    cfg,
+                    require_tenant=True,
+                )
+            else:
+                from openjarvis.traces.store import TraceStore
+
+                app.state.trace_store = TraceStore(db_path=cfg.traces.db_path)
     except Exception:
         pass  # traces are optional; don't block server startup
 
@@ -463,6 +518,44 @@ def create_app(
     @app.on_event("shutdown")
     async def _shutdown_analytics() -> None:
         stop_analytics(app)
+        for store in app.state.tenant_trace_stores.values():
+            try:
+                store.close()
+            except Exception:
+                logger.warning("Tenant trace store shutdown failed", exc_info=True)
+        trace_store = getattr(app.state, "trace_store", None)
+        close_tenant_stores = getattr(trace_store, "close_tenant_stores", None)
+        if callable(close_tenant_stores):
+            try:
+                close_tenant_stores()
+            except Exception:
+                logger.warning("Tenant trace store shutdown failed", exc_info=True)
+        elif callable(getattr(trace_store, "close", None)):
+            try:
+                trace_store.close()
+            except Exception:
+                logger.warning("Trace store shutdown failed", exc_info=True)
+        manager = getattr(app.state, "agent_manager", None)
+        close_tenant_managers = getattr(manager, "close_tenant_managers", None)
+        if callable(close_tenant_managers):
+            try:
+                close_tenant_managers()
+            except Exception:
+                logger.warning("Tenant agent manager shutdown failed", exc_info=True)
+        memory_service = getattr(app.state, "memory_service", None)
+        close_tenant_services = getattr(memory_service, "close_tenant_services", None)
+        if callable(close_tenant_services):
+            try:
+                close_tenant_services()
+            except Exception:
+                logger.warning("Tenant memory service shutdown failed", exc_info=True)
+        memory_backend = getattr(app.state, "memory_backend", None)
+        close_tenant_backends = getattr(memory_backend, "close_tenant_backends", None)
+        if callable(close_tenant_backends):
+            try:
+                close_tenant_backends()
+            except Exception:
+                logger.warning("Tenant memory backend shutdown failed", exc_info=True)
 
     # Stop the background memory service cleanly when the server shuts down.
     if memory_service is not None:
@@ -476,6 +569,9 @@ def create_app(
                 except Exception:
                     pass
 
+    from openjarvis.server.google_auth_router import create_google_auth_router
+
+    app.include_router(create_google_auth_router(api_key))
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
@@ -484,7 +580,7 @@ def create_app(
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
-    include_all_routes(app)
+    include_all_routes(app, tenant_scoped=multiuser_enabled)
 
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
@@ -510,6 +606,9 @@ def create_app(
             from openjarvis.server.auth_middleware import AuthMiddleware
 
             app.add_middleware(AuthMiddleware, api_key=api_key)
+            from openjarvis.server.tenant_middleware import TenantContextMiddleware
+
+            app.add_middleware(TenantContextMiddleware, api_key=api_key)
         except Exception as exc:
             logger.debug("Auth middleware init skipped: %s", exc)
 

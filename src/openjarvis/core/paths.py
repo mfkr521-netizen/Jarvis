@@ -30,15 +30,41 @@ REVIEW.md's no-silent-failure discipline.
 
 from __future__ import annotations
 
+import hashlib
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from typing import Iterator
 
 _DEFAULT_DIR_NAME = ".openjarvis"
 _XDG_SUBDIR_NAME = "openjarvis"
+_tenant_subject: ContextVar[str | None] = ContextVar(
+    "openjarvis_tenant_subject",
+    default=None,
+)
 
 
 class ConfigurationError(RuntimeError):
     """Raised when the resolved home directory would violate isolation guarantees."""
+
+
+@contextmanager
+def tenant_context(subject: str | None) -> Iterator[None]:
+    """Resolve runtime data paths beneath an account-specific directory."""
+    normalized = subject.strip() if subject else ""
+    if subject is not None and not normalized:
+        raise ValueError("Tenant subject must not be empty")
+    token = _tenant_subject.set(normalized or None)
+    try:
+        yield
+    finally:
+        _tenant_subject.reset(token)
+
+
+def get_tenant_subject() -> str | None:
+    """Return the authenticated account subject for the current request."""
+    return _tenant_subject.get()
 
 
 def _find_source_root() -> Path | None:
@@ -89,14 +115,20 @@ def get_config_dir() -> Path:
     env_home = os.environ.get("OPENJARVIS_HOME")
     if env_home:
         resolved = Path(env_home).expanduser().resolve()
-        return _reject_source_tree(resolved)
+        root = _reject_source_tree(resolved)
+    else:
+        xdg_data = os.environ.get("XDG_DATA_HOME")
+        if xdg_data:
+            resolved = (Path(xdg_data).expanduser() / _XDG_SUBDIR_NAME).resolve()
+            root = _reject_source_tree(resolved)
+        else:
+            root = (Path.home() / _DEFAULT_DIR_NAME).resolve()
 
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    if xdg_data:
-        resolved = (Path(xdg_data).expanduser() / _XDG_SUBDIR_NAME).resolve()
-        return _reject_source_tree(resolved)
-
-    return (Path.home() / _DEFAULT_DIR_NAME).resolve()
+    subject = _tenant_subject.get()
+    if subject:
+        tenant_hash = hashlib.sha256(subject.encode("utf-8")).hexdigest()
+        root = root / "users" / tenant_hash
+    return _reject_source_tree(root)
 
 
 def get_config_path() -> Path:

@@ -355,3 +355,50 @@ class TestApprovalStoreIntegration:
         resp = client.get("/v1/approvals/pending")
         tiers = {a["tier"] for a in resp.json()["actions"]}
         assert tiers == {"trivial", "low", "medium", "high"}
+
+
+def test_approval_routes_and_tools_share_account_scoped_store(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    from openjarvis.core.paths import get_config_dir, tenant_context
+    from openjarvis.server.approval_routes import router
+    from openjarvis.tools.proactive_tools import get_store
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "jarvis"))
+    with tenant_context("account-one"):
+        action_id = (
+            get_store()
+            .queue_action(
+                action_type="file_write",
+                description="Private action",
+                payload={"path": "private.txt"},
+                permission_key="file_write:private",
+                tier=TIER_MEDIUM,
+            )
+            .id
+        )
+        account_path = get_config_dir() / "approvals.db"
+
+    class TenantMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request, call_next):
+            with tenant_context(request.headers["x-tenant"]):
+                return await call_next(request)
+
+    app = FastAPI()
+    app.add_middleware(TenantMiddleware)
+    app.include_router(router)
+    client = TestClient(app)
+
+    account_one = client.get(
+        "/v1/approvals/pending", headers={"X-Tenant": "account-one"}
+    )
+    account_two = client.get(
+        "/v1/approvals/pending", headers={"X-Tenant": "account-two"}
+    )
+
+    assert account_one.json()["count"] == 1
+    assert account_one.json()["actions"][0]["id"] == action_id
+    assert account_two.json()["count"] == 0
+    assert account_path.exists()

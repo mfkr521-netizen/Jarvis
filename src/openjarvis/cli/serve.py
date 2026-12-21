@@ -235,6 +235,21 @@ def serve(
     inject_credentials()
 
     config = load_config()
+    api_key = os.environ.get("OPENJARVIS_API_KEY", "")
+    if not api_key:
+        try:
+            import tomllib
+
+            _cfg_path = str(get_config_dir() / "config.toml")
+            with open(_cfg_path, "rb") as _f:
+                _raw = tomllib.load(_f)
+            api_key = _raw.get("server", {}).get("auth", {}).get("api_key", "")
+        except (FileNotFoundError, ImportError):
+            pass
+
+    from openjarvis.server.auth_sessions import google_auth_enabled
+
+    multiuser_enabled = google_auth_enabled(api_key)
 
     # Resolve host/port from CLI args or config
     bind_host = host or config.server.host
@@ -388,19 +403,28 @@ def serve(
     # explicit memory_* tools with a null backend. Built before the scheduler so
     # AgentExecutor can reuse it.
     memory_backend = None
-    try:
-        import openjarvis.tools.storage  # noqa: F401
-        from openjarvis.core.registry import MemoryRegistry
+    if not multiuser_enabled:
+        try:
+            import openjarvis.tools.storage  # noqa: F401
+            from openjarvis.core.registry import MemoryRegistry
 
-        mem_key = config.memory.default_backend
-        if MemoryRegistry.contains(mem_key):
-            memory_backend = MemoryRegistry.create(
-                mem_key,
-                db_path=config.memory.db_path,
-            )
-            console.print("  Memory:    [cyan]active[/cyan]")
-    except Exception as exc:
-        logger.debug("Memory backend init failed: %s", exc)
+            mem_key = config.memory.default_backend
+            if MemoryRegistry.contains(mem_key):
+                memory_backend = MemoryRegistry.create(
+                    mem_key,
+                    db_path=config.memory.db_path,
+                )
+                console.print("  Memory:    [cyan]active[/cyan]")
+        except Exception as exc:
+            logger.debug("Memory backend init failed: %s", exc)
+    if multiuser_enabled:
+        from openjarvis.server.tenant_services import TenantScopedMemoryBackend
+
+        memory_backend = TenantScopedMemoryBackend(
+            memory_backend,
+            config,
+            require_tenant=True,
+        )
 
     # Resolve agent
     agent = None
@@ -590,26 +614,29 @@ def serve(
     from openjarvis.server.app import create_app
 
     # Automatic long-term memory service (background fact extraction).
+    # In multi-user mode each request lazily creates a worker bound to that
+    # account's store; a bus-subscribed global worker would capture all users.
     memory_service = None
-    try:
-        from openjarvis.memory import build_memory_service
+    if not multiuser_enabled:
+        try:
+            from openjarvis.memory import build_memory_service
 
-        memory_service = build_memory_service(
-            config,
-            engine,
-            model_name,
-            event_bus=bus,
-        )
-        if memory_service is not None:
-            memory_service.start()
-            console.print("  Memory svc: [cyan]active[/cyan]")
-    except Exception as exc:
-        logger.debug("Memory service init failed: %s", exc)
-        memory_service = None
+            memory_service = build_memory_service(
+                config,
+                engine,
+                model_name,
+                event_bus=bus,
+            )
+            if memory_service is not None:
+                memory_service.start()
+                console.print("  Memory svc: [cyan]active[/cyan]")
+        except Exception as exc:
+            logger.debug("Memory service init failed: %s", exc)
+            memory_service = None
 
     # Set up agent manager
     agent_manager = None
-    if config.agent_manager.enabled:
+    if config.agent_manager.enabled and not multiuser_enabled:
         try:
             from openjarvis.agents.manager import AgentManager
 
@@ -623,7 +650,7 @@ def serve(
 
     # Set up agent scheduler for cron/interval agents
     agent_scheduler = None
-    if agent_manager is not None:
+    if agent_manager is not None and not multiuser_enabled:
         try:
             from openjarvis.agents.executor import AgentExecutor
             from openjarvis.agents.scheduler import AgentScheduler
@@ -721,21 +748,13 @@ def serve(
             console.print("  Scheduler: [cyan]active[/cyan]")
         except Exception as exc:
             logger.debug("Agent scheduler init failed: %s", exc)
+    elif agent_manager is not None and multiuser_enabled:
+        logger.warning(
+            "Agent scheduling is disabled while multi-user authentication is enabled"
+        )
 
     # --- Channel Gateway: API key, sessions, ChannelBridge ---
     import os as _os
-
-    api_key = _os.environ.get("OPENJARVIS_API_KEY", "")
-    if not api_key:
-        try:
-            import tomllib
-
-            _cfg_path = str(get_config_dir() / "config.toml")
-            with open(_cfg_path, "rb") as _f:
-                _raw = tomllib.load(_f)
-            api_key = _raw.get("server", {}).get("auth", {}).get("api_key", "")
-        except (FileNotFoundError, ImportError):
-            pass
 
     from openjarvis.server.auth_middleware import check_bind_safety
 

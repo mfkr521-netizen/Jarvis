@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from openjarvis.core.events import EventBus, EventType
+from openjarvis.core.paths import tenant_context
 
 try:
     from fastapi import FastAPI
@@ -64,6 +65,42 @@ class TestWSBridge:
             time.sleep(0.05)  # Let call_soon_threadsafe deliver to queue
             data = ws.receive_json()
             assert data["data"]["agent_id"] == "agent-A"
+
+    def test_tenant_scoped_bridge_does_not_forward_other_accounts_events(
+        self, event_bus
+    ):
+        from openjarvis.server.ws_bridge import create_ws_router
+
+        class TenantMiddleware:
+            def __init__(self, app):
+                self.app = app
+
+            async def __call__(self, scope, receive, send):
+                from urllib.parse import parse_qs
+
+                query = parse_qs(scope.get("query_string", b"").decode())
+                subject = query.get("tenant", [""])[0]
+                with tenant_context(subject):
+                    await self.app(scope, receive, send)
+
+        app = FastAPI()
+        app.add_middleware(TenantMiddleware)
+        app.include_router(create_ws_router(event_bus, tenant_scoped=True))
+        client = TestClient(app)
+        with client.websocket_connect(
+            "/v1/agents/events?tenant=account-one"
+        ) as websocket:
+            with tenant_context("account-two"):
+                event_bus.publish(
+                    EventType.AGENT_TICK_START, {"agent_id": "other-account"}
+                )
+            with tenant_context("account-one"):
+                event_bus.publish(
+                    EventType.AGENT_TICK_START, {"agent_id": "this-account"}
+                )
+            time.sleep(0.05)
+            data = websocket.receive_json()
+            assert data["data"]["agent_id"] == "this-account"
 
     def test_client_disconnect_stops_handler(self, event_bus):
         async def exercise():

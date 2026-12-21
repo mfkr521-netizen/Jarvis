@@ -889,6 +889,7 @@ async def _stream_managed_agent(
 
     from starlette.background import BackgroundTask
 
+    from openjarvis.core.paths import get_config_dir, get_tenant_subject
     from openjarvis.core.types import Message, Role
 
     agent_id = agent_record["id"]
@@ -969,7 +970,11 @@ async def _stream_managed_agent(
         channel_backend=channel_backend,
         mcp_tools=mcp_adapters.values(),
         mcp_clients=mcp_clients,
-        knowledge_db_path=getattr(app_state, "knowledge_db_path", None),
+        knowledge_db_path=(
+            get_config_dir() / "knowledge.db"
+            if get_tenant_subject()
+            else getattr(app_state, "knowledge_db_path", None)
+        ),
         app_config=app_config,
     )
 
@@ -2260,18 +2265,15 @@ def create_agent_manager_router(
     # ── Traces ───────────────────────────────────────────────
 
     @agents_router.get("/{agent_id}/traces")
-    def list_traces(agent_id: str, limit: int = 20):
+    def list_traces(agent_id: str, request: Request, limit: int = 20):
         if not manager.get_agent(agent_id):
             raise HTTPException(status_code=404, detail="Agent not found")
         try:
-            from openjarvis.core.config import load_config
-            from openjarvis.core.paths import get_config_dir
-            from openjarvis.traces.store import TraceStore
+            from openjarvis.server.routes import _request_trace_store
 
-            config = load_config()
-            store = TraceStore(
-                config.traces.db_path or str(get_config_dir() / "traces.db")
-            )
+            store = _request_trace_store(request)
+            if store is None:
+                return {"traces": []}
             traces = store.list_traces(agent=agent_id, limit=limit)
             return {
                 "traces": [
@@ -2290,16 +2292,13 @@ def create_agent_manager_router(
             raise HTTPException(status_code=500, detail=str(exc))
 
     @agents_router.get("/{agent_id}/traces/{trace_id}")
-    def get_trace(agent_id: str, trace_id: str):
+    def get_trace(agent_id: str, trace_id: str, request: Request):
         try:
-            from openjarvis.core.config import load_config
-            from openjarvis.core.paths import get_config_dir
-            from openjarvis.traces.store import TraceStore
+            from openjarvis.server.routes import _request_trace_store
 
-            config = load_config()
-            store = TraceStore(
-                config.traces.db_path or str(get_config_dir() / "traces.db")
-            )
+            store = _request_trace_store(request)
+            if store is None:
+                raise HTTPException(status_code=404, detail="Trace not found")
             trace = store.get(trace_id)
             if trace is None:
                 raise HTTPException(status_code=404, detail="Trace not found")

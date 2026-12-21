@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.tools._stubs import BaseTool, ToolSpec
@@ -49,13 +51,36 @@ from openjarvis.tools.approval_store import (
 # ---------------------------------------------------------------------------
 
 _store: Optional[ApprovalStore] = None
+_tenant_stores: dict[str, ApprovalStore] = {}
+_store_lock = threading.Lock()
 
 
-def get_store() -> ApprovalStore:
-    global _store
-    if _store is None:
-        _store = ApprovalStore()
-    return _store
+class TenantScopedApprovalStore:
+    """Resolve approval state from the active account at each tool call."""
+
+    def __getattr__(self, name: str) -> Any:
+        subject = get_tenant_subject()
+        global _store
+        with _store_lock:
+            if subject:
+                store = _tenant_stores.get(subject)
+                if store is None:
+                    store = ApprovalStore(
+                        db_path=str(get_config_dir() / "approvals.db")
+                    )
+                    _tenant_stores[subject] = store
+            else:
+                if _store is None:
+                    _store = ApprovalStore()
+                store = _store
+        return getattr(store, name)
+
+
+_tenant_scoped_store = TenantScopedApprovalStore()
+
+
+def get_store() -> TenantScopedApprovalStore:
+    return _tenant_scoped_store
 
 
 # ---------------------------------------------------------------------------

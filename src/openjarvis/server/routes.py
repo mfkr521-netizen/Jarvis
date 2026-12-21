@@ -309,6 +309,9 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # Inject memory context into messages before dispatching
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
+    resolve_for_request = getattr(memory_backend, "for_request", None)
+    if callable(resolve_for_request):
+        memory_backend = resolve_for_request()
     if (
         config is not None
         and config.agent.context_from_memory
@@ -446,7 +449,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 model,
                 request_body,
                 complexity_info,
-                trace_store=getattr(request.app.state, "trace_store", None),
+                trace_store=_request_trace_store(request),
                 bus=getattr(request.app.state, "bus", None),
                 memory_service=getattr(request.app.state, "memory_service", None),
             )
@@ -455,7 +458,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             model,
             request_body,
             complexity_info,
-            trace_store=getattr(request.app.state, "trace_store", None),
+            trace_store=_request_trace_store(request),
             app_config=config,
             bus=getattr(request.app.state, "bus", None),
             memory_service=getattr(request.app.state, "memory_service", None),
@@ -488,7 +491,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             model,
             request_body,
             complexity_info,
-            trace_store=getattr(request.app.state, "trace_store", None),
+            trace_store=_request_trace_store(request),
             bus=getattr(request.app.state, "bus", None),
         )
     else:
@@ -521,6 +524,29 @@ def _response_content(response) -> str:
     if choices:
         content = getattr(choices[0].message, "content", "") or ""
     return content
+
+
+def _request_trace_store(request: Request):
+    """Use a tenant-specific trace database for authenticated web accounts."""
+    from openjarvis.core.paths import get_config_dir, get_tenant_subject
+
+    subject = get_tenant_subject()
+    if not subject:
+        return getattr(request.app.state, "trace_store", None)
+
+    scoped_store = getattr(request.app.state, "trace_store", None)
+    resolve_for_request = getattr(scoped_store, "for_request", None)
+    if callable(resolve_for_request):
+        return resolve_for_request()
+
+    stores = request.app.state.tenant_trace_stores
+    lock = request.app.state.tenant_trace_store_lock
+    with lock:
+        if subject not in stores:
+            from openjarvis.traces.store import TraceStore
+
+            stores[subject] = TraceStore(db_path=get_config_dir() / "traces.db")
+        return stores[subject]
 
 
 def _record_completed_exchange(
@@ -1566,11 +1592,11 @@ async def savings(request: Request):
     Only includes telemetry from the current server session so that
     counters start at zero each time a new model + agent is launched.
     """
-    from openjarvis.core.config import DEFAULT_CONFIG_DIR
+    from openjarvis.core.paths import get_config_dir
     from openjarvis.server.savings import compute_savings, savings_to_dict
     from openjarvis.telemetry.aggregator import TelemetryAggregator
 
-    db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
+    db_path = get_config_dir() / "telemetry.db"
     if not db_path.exists():
         empty = compute_savings(0, 0, 0)
         return savings_to_dict(empty)
@@ -1623,10 +1649,10 @@ async def reset_telemetry():
     that the savings dashboard and leaderboard submissions start
     fresh with corrected values.
     """
-    from openjarvis.core.config import DEFAULT_CONFIG_DIR
+    from openjarvis.core.paths import get_config_dir
     from openjarvis.telemetry.aggregator import TelemetryAggregator
 
-    db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
+    db_path = get_config_dir() / "telemetry.db"
     if not db_path.exists():
         return {"status": "ok", "records_cleared": 0}
 

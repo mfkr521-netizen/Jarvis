@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from openjarvis.core.events import Event, EventBus, EventType
+from openjarvis.core.paths import get_tenant_subject
 
 try:
     from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -31,20 +32,27 @@ _AGENT_EVENTS = {
 }
 
 
-def create_ws_router(event_bus: EventBus) -> Any:
+def create_ws_router(event_bus: EventBus, *, tenant_scoped: bool = False) -> Any:
     """Create a FastAPI router with a WebSocket endpoint for agent events."""
     router = APIRouter()
     # Each connected client gets a queue + loop ref for thread-safe event delivery
-    clients: dict[WebSocket, tuple[asyncio.Queue, asyncio.AbstractEventLoop]] = {}
+    clients: dict[
+        WebSocket, tuple[asyncio.Queue, asyncio.AbstractEventLoop, str | None]
+    ] = {}
 
     def _on_event(event: Event) -> None:
         """Forward event to all connected WebSocket client queues (thread-safe)."""
+        event_subject = get_tenant_subject()
+        if tenant_scoped and not event_subject:
+            return
         payload = {
             "type": event.event_type.value,
             "timestamp": event.timestamp,
             "data": event.data or {},
         }
-        for ws, (queue, loop) in list(clients.items()):
+        for ws, (queue, loop, client_subject) in list(clients.items()):
+            if tenant_scoped and client_subject != event_subject:
+                continue
             agent_filter = getattr(ws, "_agent_filter", None)
             # Tick events carry "agent_id"; tool-call events carry "agent".
             # Match either so a per-agent subscriber actually receives the
@@ -79,7 +87,7 @@ def create_ws_router(event_bus: EventBus) -> Any:
         websocket._agent_filter = agent_id  # type: ignore[attr-defined]
         queue: asyncio.Queue = asyncio.Queue(maxsize=100)
         loop = asyncio.get_running_loop()
-        clients[websocket] = (queue, loop)
+        clients[websocket] = (queue, loop, get_tenant_subject())
         recv: asyncio.Task | None = None
         payload: asyncio.Task | None = None
         disconnected = False

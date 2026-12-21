@@ -16,7 +16,7 @@ from typing import Any, Sequence
 import httpx
 
 from openjarvis.core.ollama_host import ollama_host_from_env
-from openjarvis.core.paths import get_config_dir
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.core.types import Message
 
 # ---------------------------------------------------------------------------
@@ -51,8 +51,11 @@ def _load_keys() -> dict[str, str]:
     """Read available cloud keys every call so live updates are picked up."""
     keys: dict[str, str] = {}
     # File first, then fall back to process environment
-    if _CLOUD_ENV_FILE.exists():
-        for raw in _CLOUD_ENV_FILE.read_text(encoding="utf-8").splitlines():
+    env_file = _CLOUD_ENV_FILE
+    if get_tenant_subject():
+        env_file = get_config_dir() / "cloud-keys.env"
+    if env_file.exists():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)

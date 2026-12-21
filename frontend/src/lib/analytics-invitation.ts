@@ -1,6 +1,7 @@
+import { accountStorageKey } from './account-storage';
 import { fetchAnalyticsIdentity } from './analytics';
 
-const ANALYTICS_SEEN_KEY = 'openjarvis-analytics-choice-seen';
+const ANALYTICS_SEEN_KEY = accountStorageKey('openjarvis-analytics-choice-seen');
 
 interface AnalyticsInvitation {
   ready: boolean;

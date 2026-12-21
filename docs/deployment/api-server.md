@@ -28,6 +28,22 @@ The server reads defaults from `~/.openjarvis/config.toml` and auto-detects avai
 jarvis serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
 ```
 
+### Google sign-in and account isolation
+
+Google sign-in is opt-in. Set `JARVIS_MULTIUSER_ENABLED=true`,
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` (the
+OAuth callback URL is `/api/auth/google/callback`) alongside
+`OPENJARVIS_API_KEY`. Register that exact callback URL in the Google OAuth
+client. Sign-in accepts any Google account; access is not limited by email
+domain.
+
+When enabled, browser API requests use the account's HTTP-only session cookie.
+An API key by itself is not accepted for API or WebSocket routes. Persistent
+account data is stored beneath a subject-hashed directory under the configured
+OpenJarvis home, keeping account memory, traces, managed agents, approvals,
+cloud keys, and persona files separate. Agent scheduling is disabled in this
+mode because the current scheduler is process-wide.
+
 ### CLI Options
 
 | Option               | Description                                                                  | Default           |

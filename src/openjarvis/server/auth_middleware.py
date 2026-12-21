@@ -11,6 +11,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from openjarvis.core.paths import tenant_context
+from openjarvis.server.auth_sessions import (
+    SESSION_COOKIE,
+    google_auth_enabled,
+    verify_session,
+)
+
 logger = logging.getLogger(__name__)
 
 _WS_AUTH_PROTOCOL = "openjarvis.auth.v1"
@@ -46,21 +53,35 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
+        auth = request.headers.get("Authorization", "")
+        scheme, _, token = auth.partition(" ")
+        api_key_valid = (
+            scheme.lower() == "bearer" and _api_keys_match(token, self._api_key)
+            if self._api_key and auth
+            else False
+        )
+        session = (
+            verify_session(request.cookies.get(SESSION_COOKIE), self._api_key)
+            if google_auth_enabled(self._api_key)
+            else None
+        )
+        if google_auth_enabled(self._api_key) and self._requires_auth(request.url.path):
+            if session is None:
+                return JSONResponse(
+                    {"detail": "Google sign-in required"},
+                    status_code=401,
+                )
         if self._api_key and self._requires_auth(request.url.path):
-            auth = request.headers.get("Authorization", "")
-            if not auth:
+            if not api_key_valid and session is None:
+                detail = "Invalid API key" if auth else "Missing Authorization header"
                 return JSONResponse(
-                    {"detail": "Missing Authorization header"},
+                    {"detail": detail},
                     status_code=401,
                 )
-            scheme, _, token = auth.partition(" ")
-            # Constant-time comparison to avoid leaking the key via timing.
-            if scheme.lower() != "bearer" or not _api_keys_match(token, self._api_key):
-                return JSONResponse(
-                    {"detail": "Invalid API key"},
-                    status_code=401,
-                )
-        return await call_next(request)
+        request.state.user_id = session["sub"] if session else None
+        request.state.user_email = session["email"] if session else None
+        with tenant_context(session["sub"] if session else None):
+            return await call_next(request)
 
     @staticmethod
     def _is_cors_preflight(request: Request) -> bool:
@@ -85,6 +106,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
         endpoints. This only applies when an API key is configured at all, so
         keyless local use is unchanged.
         """
+        if path in {
+            "/api/auth/session",
+            "/api/auth/google/start",
+            "/api/auth/google/callback",
+            "/api/auth/logout",
+        }:
+            return False
         return (
             path.startswith("/v1/")
             or path.startswith("/api/")
@@ -186,7 +214,15 @@ def authenticate_websocket(
     protocol_valid = bool(credential_protocol and expected_protocol) and (
         _api_keys_match(credential_protocol, expected_protocol)
     )
-    return header_valid or protocol_valid, selected_protocol
+    google_session = (
+        verify_session(websocket.cookies.get(SESSION_COOKIE), expected_key)
+        if google_auth_enabled(expected_key)
+        else None
+    )
+    if google_auth_enabled(expected_key):
+        return google_session is not None, None
+    authorized = header_valid or protocol_valid or google_session is not None
+    return authorized, selected_protocol
 
 
 def websocket_authorized(websocket, expected_key: str) -> bool:  # noqa: ANN001

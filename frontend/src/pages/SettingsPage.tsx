@@ -17,8 +17,10 @@ import {
   Search,
   Brain,
   RefreshCw,
+  LogOut,
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
+import { accountStorageKey, setActiveAccount } from '../lib/account-storage';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
@@ -296,6 +298,51 @@ export function SettingsPage() {
   const conversations = useAppStore((s) => s.conversations);
   const serverInfo = useAppStore((s) => s.serverInfo);
   const [healthy, setHealthy] = useState<boolean | null>(null);
+  const [googleAccount, setGoogleAccount] = useState<{ enabled: boolean; email: string | null } | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+
+  useEffect(() => {
+    if (isTauri()) return;
+    let active = true;
+    fetch('/api/auth/session', { credentials: 'same-origin' })
+      .then(async (response) => {
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`Authentication check failed (${response.status})`);
+        return response.json() as Promise<{ enabled?: boolean; email?: string | null }>;
+      })
+      .then((session) => {
+        if (active && session?.enabled) {
+          setGoogleAccount({
+            enabled: true,
+            email: session.email || null,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLogoutError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  const signOutGoogleAccount = async () => {
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error(`Sign-out failed (${response.status})`);
+      setActiveAccount(null);
+      window.location.reload();
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : String(error));
+      setLoggingOut(false);
+    }
+  };
   const [speechBackendAvailable, setSpeechBackendAvailable] = useState<boolean | null>(null);
   const [ttsBackend, setTtsBackend] = useState<{ available: boolean; backend?: string; voice_id?: string } | null>(null);
   const [saved, setSaved] = useState(false);
@@ -324,19 +371,19 @@ export function SettingsPage() {
   const [memoryStatus, setMemoryStatus] = useState<MemoryStatus>({ kind: 'loading' });
   const memoryRequestId = useRef(0);
   const [memoryEnabled, setMemoryEnabled] = useState(() => {
-    try { return localStorage.getItem('openjarvis-memory-enabled') !== 'false'; } catch { return true; }
+    try { return localStorage.getItem(accountStorageKey('openjarvis-memory-enabled')) !== 'false'; } catch { return true; }
   });
   const [memoryBackend, setMemoryBackend] = useState(() => {
-    try { return localStorage.getItem('openjarvis-memory-backend') || 'sqlite'; } catch { return 'sqlite'; }
+    try { return localStorage.getItem(accountStorageKey('openjarvis-memory-backend')) || 'sqlite'; } catch { return 'sqlite'; }
   });
   const [memoryTopK, setMemoryTopK] = useState(() => {
-    try { return parseInt(localStorage.getItem('openjarvis-memory-top-k') || '5'); } catch { return 5; }
+    try { return parseInt(localStorage.getItem(accountStorageKey('openjarvis-memory-top-k')) || '5'); } catch { return 5; }
   });
   const [memoryMinScore, setMemoryMinScore] = useState(() => {
-    try { return parseFloat(localStorage.getItem('openjarvis-memory-min-score') || '0.1'); } catch { return 0.1; }
+    try { return parseFloat(localStorage.getItem(accountStorageKey('openjarvis-memory-min-score')) || '0.1'); } catch { return 0.1; }
   });
   const [memoryMaxTokens, setMemoryMaxTokens] = useState(() => {
-    try { return parseInt(localStorage.getItem('openjarvis-memory-max-tokens') || '2048'); } catch { return 2048; }
+    try { return parseInt(localStorage.getItem(accountStorageKey('openjarvis-memory-max-tokens')) || '2048'); } catch { return 2048; }
   });
 
   const [srcKind, setSrcKind] = useState<InferenceSource['kind']>('ollama');
@@ -412,7 +459,7 @@ export function SettingsPage() {
   };
 
   const handleExport = () => {
-    const data = localStorage.getItem('openjarvis-conversations') || '{}';
+    const data = localStorage.getItem(accountStorageKey('openjarvis-conversations')) || '{}';
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -434,7 +481,7 @@ export function SettingsPage() {
         try {
           const data = JSON.parse(ev.target?.result as string);
           if (data.version === 1) {
-            localStorage.setItem('openjarvis-conversations', JSON.stringify(data));
+            localStorage.setItem(accountStorageKey('openjarvis-conversations'), JSON.stringify(data));
             useAppStore.getState().loadConversations();
             showSaved();
           }
@@ -452,7 +499,7 @@ export function SettingsPage() {
       setTimeout(() => setConfirmClear(false), 3000);
       return;
     }
-    localStorage.removeItem('openjarvis-conversations');
+    localStorage.removeItem(accountStorageKey('openjarvis-conversations'));
     useAppStore.getState().loadConversations();
     setConfirmClear(false);
     showSaved();
@@ -481,6 +528,34 @@ export function SettingsPage() {
         </header>
 
         <div className="flex flex-col gap-4">
+          {googleAccount?.enabled && (
+            <Section title="Account">
+              <SettingRow
+                label="Google account"
+                description={googleAccount.email || 'Signed in'}
+              >
+                <button
+                  type="button"
+                  onClick={() => { void signOutGoogleAccount(); }}
+                  disabled={loggingOut}
+                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50"
+                  style={{
+                    background: 'var(--color-bg-tertiary)',
+                    color: 'var(--color-text)',
+                  }}
+                >
+                  <LogOut size={15} />
+                  {loggingOut ? 'Signing out…' : 'Sign out'}
+                </button>
+              </SettingRow>
+              {logoutError && (
+                <p className="px-4 pb-3 text-xs" style={{ color: 'var(--color-error)' }} role="alert">
+                  {logoutError}
+                </p>
+              )}
+            </Section>
+          )}
+
           {/* Appearance */}
           <Section title="Appearance">
             <SettingRow label="Theme" description="Choose how Jarvis looks">
@@ -692,7 +767,7 @@ export function SettingsPage() {
                 onClick={() => {
                   const next = !memoryEnabled;
                   setMemoryEnabled(next);
-                  try { localStorage.setItem('openjarvis-memory-enabled', String(next)); } catch {}
+                  try { localStorage.setItem(accountStorageKey('openjarvis-memory-enabled'), String(next)); } catch {}
                   showSaved();
                 }}
                 className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
@@ -714,7 +789,7 @@ export function SettingsPage() {
                 value={memoryBackend}
                 onChange={(e) => {
                   setMemoryBackend(e.target.value);
-                  try { localStorage.setItem('openjarvis-memory-backend', e.target.value); } catch {}
+                  try { localStorage.setItem(accountStorageKey('openjarvis-memory-backend'), e.target.value); } catch {}
                   showSaved();
                 }}
                 className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
@@ -741,7 +816,7 @@ export function SettingsPage() {
                 onChange={(e) => {
                   const v = parseInt(e.target.value);
                   setMemoryTopK(v);
-                  try { localStorage.setItem('openjarvis-memory-top-k', String(v)); } catch {}
+                  try { localStorage.setItem(accountStorageKey('openjarvis-memory-top-k'), String(v)); } catch {}
                   showSaved();
                 }}
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
@@ -757,7 +832,7 @@ export function SettingsPage() {
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
                   setMemoryMinScore(v);
-                  try { localStorage.setItem('openjarvis-memory-min-score', String(v)); } catch {}
+                  try { localStorage.setItem(accountStorageKey('openjarvis-memory-min-score'), String(v)); } catch {}
                   showSaved();
                 }}
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
@@ -773,7 +848,7 @@ export function SettingsPage() {
                 onChange={(e) => {
                   const v = parseInt(e.target.value);
                   setMemoryMaxTokens(v);
-                  try { localStorage.setItem('openjarvis-memory-max-tokens', String(v)); } catch {}
+                  try { localStorage.setItem(accountStorageKey('openjarvis-memory-max-tokens'), String(v)); } catch {}
                   showSaved();
                 }}
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"

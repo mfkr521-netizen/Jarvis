@@ -214,6 +214,14 @@ def _get_memory_backend(request: Request):
     extension must fail loudly, never silently degrade (#502).
     """
     backend = getattr(request.app.state, "memory_backend", None)
+    resolve_for_request = getattr(backend, "for_request", None)
+    if callable(resolve_for_request):
+        backend = resolve_for_request()
+        if backend is None:
+            from openjarvis.server.auth_sessions import google_auth_enabled
+
+            if google_auth_enabled(getattr(request.app.state, "api_key", "")):
+                return None
     if backend is None:
         from openjarvis.tools.storage._stubs import MemoryBackendUnavailable
 
@@ -476,13 +484,16 @@ def _telemetry_db_path(request: Request) -> Path:
     running app's config is authoritative; lightweight apps that include these
     routes directly fall back to the env-aware path resolver.
     """
+    from openjarvis.core.paths import get_config_dir, get_tenant_subject
+
+    if get_tenant_subject():
+        return get_config_dir() / "telemetry.db"
+
     config = getattr(request.app.state, "config", None)
     telemetry = getattr(config, "telemetry", None)
     configured_path = getattr(telemetry, "db_path", None)
     if configured_path:
         return Path(configured_path).expanduser()
-
-    from openjarvis.core.paths import get_config_dir
 
     return get_config_dir() / "telemetry.db"
 
@@ -1217,10 +1228,10 @@ feedback_router = APIRouter(prefix="/v1/feedback", tags=["feedback"])
 async def submit_feedback(req: FeedbackScoreRequest, request: Request):
     """Submit feedback for a trace."""
     try:
-        from openjarvis.core.config import DEFAULT_CONFIG_DIR
+        from openjarvis.core.paths import get_config_dir
         from openjarvis.traces.store import TraceStore
 
-        db_path = DEFAULT_CONFIG_DIR / "traces.db"
+        db_path = get_config_dir() / "traces.db"
         if not db_path.exists():
             raise HTTPException(status_code=404, detail="No trace database")
 
@@ -1254,10 +1265,10 @@ optimize_router = APIRouter(prefix="/v1/optimize", tags=["optimize"])
 async def list_optimize_runs(request: Request):
     """List optimization runs."""
     try:
-        from openjarvis.core.config import DEFAULT_CONFIG_DIR
+        from openjarvis.core.paths import get_config_dir
         from openjarvis.learning.optimize.store import OptimizationStore
 
-        db_path = DEFAULT_CONFIG_DIR / "optimize.db"
+        db_path = get_config_dir() / "optimize.db"
         if not db_path.exists():
             return {"runs": []}
 
@@ -1274,10 +1285,10 @@ async def list_optimize_runs(request: Request):
 async def get_optimize_run(run_id: str, request: Request):
     """Get optimization run details."""
     try:
-        from openjarvis.core.config import DEFAULT_CONFIG_DIR
+        from openjarvis.core.paths import get_config_dir
         from openjarvis.learning.optimize.store import OptimizationStore
 
-        db_path = DEFAULT_CONFIG_DIR / "optimize.db"
+        db_path = get_config_dir() / "optimize.db"
         if not db_path.exists():
             return {"run_id": run_id, "status": "not_found"}
 
@@ -1306,7 +1317,7 @@ async def start_optimize_run(req: OptimizeRunRequest, request: Request):
     return {"status": "started", "run_id": "placeholder"}
 
 
-def include_all_routes(app) -> None:
+def include_all_routes(app, *, tenant_scoped: bool = False) -> None:
     """Include all extended API routers in a FastAPI app."""
     from openjarvis.server.approval_routes import (
         router as approval_router,  # noqa: PLC0415
@@ -1358,7 +1369,10 @@ def include_all_routes(app) -> None:
         from openjarvis.core.events import get_event_bus
         from openjarvis.server.ws_bridge import create_ws_router
 
-        ws_router = create_ws_router(getattr(app.state, "bus", None) or get_event_bus())
+        ws_router = create_ws_router(
+            getattr(app.state, "bus", None) or get_event_bus(),
+            tenant_scoped=tenant_scoped,
+        )
         app.include_router(ws_router)
     except Exception:
         logger.debug("WebSocket bridge not available", exc_info=True)

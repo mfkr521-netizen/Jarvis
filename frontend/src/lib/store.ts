@@ -18,6 +18,7 @@ import type {
 import type { ManagedAgent } from './api';
 import { isEmbedOnlyModel } from './model-capabilities';
 import { serializeToolCallArguments } from './tool-call';
+import { accountStorageKey } from './account-storage';
 
 export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
 
@@ -37,13 +38,13 @@ export interface AgentEvent {
 
 // ── localStorage persistence ──────────────────────────────────────────
 
-const CONVERSATIONS_KEY = 'openjarvis-conversations';
-const SETTINGS_KEY = 'openjarvis-settings';
-const OPTIN_KEY = 'openjarvis-optin';
-const OPTIN_NAME_KEY = 'openjarvis-display-name';
-const OPTIN_EMAIL_KEY = 'openjarvis-email';
-const OPTIN_ANONID_KEY = 'openjarvis-anon-id';
-const OPTIN_SEEN_KEY = 'openjarvis-optin-seen';
+const CONVERSATIONS_KEY = accountStorageKey('openjarvis-conversations');
+const SETTINGS_KEY = accountStorageKey('openjarvis-settings');
+const OPTIN_KEY = accountStorageKey('openjarvis-optin');
+const OPTIN_NAME_KEY = accountStorageKey('openjarvis-display-name');
+const OPTIN_EMAIL_KEY = accountStorageKey('openjarvis-email');
+const OPTIN_ANONID_KEY = accountStorageKey('openjarvis-anon-id');
+const OPTIN_SEEN_KEY = accountStorageKey('openjarvis-optin-seen');
 
 interface ConversationStore {
   version: 1;

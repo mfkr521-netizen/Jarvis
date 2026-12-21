@@ -799,7 +799,7 @@ def create_connectors_router():
         from fastapi.responses import HTMLResponse
 
         from openjarvis.connectors.oauth import (
-            _CONNECTORS_DIR,
+            _connectors_dir,
             _exchange_token,
             get_client_credentials,
             get_provider_for_connector,
@@ -866,7 +866,7 @@ def create_connectors_router():
         }
 
         for filename in provider.credential_files:
-            save_tokens(str(_CONNECTORS_DIR / filename), payload)
+            save_tokens(str(_connectors_dir() / filename), payload)
 
         # Clear cached instance so it picks up new credentials
         _instances.pop(connector_id, None)

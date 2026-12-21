@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import hashlib
+from types import SimpleNamespace
+
+import httpx
+import respx
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
+
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
+from openjarvis.server import google_auth_router
+from openjarvis.server.auth_middleware import AuthMiddleware, authenticate_websocket
+from openjarvis.server.auth_sessions import issue_session, verify_session
+from openjarvis.server.tenant_middleware import TenantContextMiddleware
+
+_API_KEY = "test-openjarvis-key"
+
+
+def _enable_google_auth(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "jarvis"))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("JARVIS_MULTIUSER_ENABLED", "true")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "client-secret")
+    monkeypatch.setenv(
+        "GOOGLE_REDIRECT_URI",
+        "https://jarvis.example/api/auth/google/callback",
+    )
+    app = FastAPI()
+    app.include_router(google_auth_router.create_google_auth_router(_API_KEY))
+    app.add_middleware(AuthMiddleware, api_key=_API_KEY)
+    app.add_middleware(TenantContextMiddleware, api_key=_API_KEY)
+    app.state.config = SimpleNamespace(
+        telemetry=SimpleNamespace(db_path=str(tmp_path / "shared" / "telemetry.db"))
+    )
+
+    @app.get("/api/private")
+    async def private(request: Request):
+        from openjarvis.server.api_routes import _telemetry_db_path
+        from openjarvis.server.upload_router import _get_store
+
+        knowledge_store = _get_store()
+        try:
+            knowledge_db = knowledge_store._db_path
+        finally:
+            knowledge_store.close()
+        return {
+            "user_id": request.state.user_id,
+            "data_dir": str(get_config_dir()),
+            "telemetry_db": str(_telemetry_db_path(request)),
+            "knowledge_db": knowledge_db,
+        }
+
+    @app.websocket("/api/private/ws")
+    async def private_ws(websocket: WebSocket):
+        authorized, protocol = authenticate_websocket(websocket, _API_KEY)
+        if not authorized:
+            await websocket.close(code=1008)
+            return
+        await websocket.accept(subprotocol=protocol)
+        await websocket.send_json(
+            {
+                "user_id": websocket.scope.get("state", {}).get("user_id"),
+                "tenant_subject": get_tenant_subject(),
+                "data_dir": str(get_config_dir()),
+            }
+        )
+
+    @app.get("/api/private/stream")
+    async def private_stream():
+        async def body():
+            yield get_tenant_subject() or "no-tenant"
+
+        return StreamingResponse(body())
+
+    return TestClient(app, follow_redirects=False)
+
+
+def test_google_auth_is_disabled_until_multiuser_flag(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    monkeypatch.setenv("JARVIS_MULTIUSER_ENABLED", "false")
+
+    response = client.get("/api/auth/session")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "enabled": False,
+        "authenticated": False,
+        "email": None,
+        "subject": None,
+    }
+    assert client.get("/api/auth/google/start").status_code == 404
+
+
+def test_google_auth_rejects_api_key_without_account_session(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+
+    response = client.get(
+        "/api/private",
+        headers={"Authorization": f"Bearer {_API_KEY}"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Google sign-in required"
+
+
+def test_google_auth_rejects_api_key_only_websocket(monkeypatch, tmp_path):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            "/api/private/ws",
+            headers={"Authorization": f"Bearer {_API_KEY}"},
+        ):
+            pass
+
+
+def test_google_oauth_sets_account_session_and_tenant_context(
+    monkeypatch,
+    tmp_path,
+):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        google_auth_router,
+        "_verify_google_id_token",
+        lambda token, client_id: {
+            "sub": "google-user-123",
+            "email": "User@Example.com",
+            "email_verified": True,
+            "iss": "https://accounts.google.com",
+        },
+    )
+    with respx.mock(assert_all_called=True) as routes:
+        routes.post("https://oauth2.googleapis.com/token").mock(
+            return_value=httpx.Response(200, json={"id_token": "verified-token"})
+        )
+
+        start = client.get("/api/auth/google/start")
+        assert start.status_code == 302
+        assert "accounts.google.com" in start.headers["location"]
+        state = client.cookies.get("openjarvis_google_oauth_state")
+        assert state
+
+        callback = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code", "state": state},
+        )
+
+    assert callback.status_code == 303
+    session = client.get("/api/auth/session")
+    assert session.json() == {
+        "enabled": True,
+        "authenticated": True,
+        "email": "user@example.com",
+        "subject": "google-user-123",
+    }
+
+    private = client.get("/api/private")
+    assert private.status_code == 200
+    assert private.json()["user_id"] == "google-user-123"
+    expected_data_dir = (
+        tmp_path / "jarvis" / "users" / hashlib.sha256(b"google-user-123").hexdigest()
+    )
+    assert private.json()["data_dir"] == str(expected_data_dir)
+    assert "google-user-123" not in private.json()["data_dir"]
+    assert private.json()["telemetry_db"] == str(expected_data_dir / "telemetry.db")
+    assert private.json()["knowledge_db"] == str(expected_data_dir / "knowledge.db")
+    streamed_subject = client.get("/api/private/stream")
+    assert streamed_subject.text == "google-user-123"
+    with client.websocket_connect("/api/private/ws") as websocket:
+        socket_identity = websocket.receive_json()
+    assert socket_identity == {
+        "user_id": "google-user-123",
+        "tenant_subject": "google-user-123",
+        "data_dir": str(expected_data_dir),
+    }
+
+
+def test_google_callback_rejects_mismatched_oauth_state(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    client.get("/api/auth/google/start")
+
+    response = client.get(
+        "/api/auth/google/callback",
+        params={"code": "auth-code", "state": "forged-state"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid Google sign-in state"
+
+
+def test_signed_sessions_expire_and_bind_to_api_key():
+    token = issue_session(
+        "google-user-123",
+        "user@example.com",
+        _API_KEY,
+        now=100,
+    )
+
+    assert verify_session(token, _API_KEY, now=101) == {
+        "sub": "google-user-123",
+        "email": "user@example.com",
+    }
+    assert verify_session(token, _API_KEY, now=100 + 12 * 60 * 60) is None
+    assert verify_session(token, "different-key", now=101) is None
+    assert verify_session(f"{token}x", _API_KEY, now=101) is None

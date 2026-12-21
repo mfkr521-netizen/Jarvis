@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type React from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LEADERBOARD_ENABLED, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../lib/supabase';
+import { accountStorageKey } from '../../lib/account-storage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -267,10 +268,10 @@ function isProfane(text: string): boolean {
   return false;
 }
 
-const OPTIN_KEY = 'openjarvis-desktop-optin';
-const OPTIN_NAME_KEY = 'openjarvis-desktop-display-name';
-const OPTIN_EMAIL_KEY = 'openjarvis-desktop-email';
-const OPTIN_ANONID_KEY = 'openjarvis-desktop-anon-id';
+const OPTIN_KEY = accountStorageKey('openjarvis-desktop-optin');
+const OPTIN_NAME_KEY = accountStorageKey('openjarvis-desktop-display-name');
+const OPTIN_EMAIL_KEY = accountStorageKey('openjarvis-desktop-email');
+const OPTIN_ANONID_KEY = accountStorageKey('openjarvis-desktop-anon-id');
 
 function getOrCreateAnonId(): string {
   const stored = localStorage.getItem(OPTIN_ANONID_KEY);

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import List, Literal, Optional, Tuple
 
 from openjarvis.core.config import MemoryFilesConfig, SystemPromptConfig
-from openjarvis.core.paths import get_config_dir
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
 
 PromptCacheSegment = Literal["frozen_prefix", "dynamic_suffix"]
 
@@ -36,6 +36,7 @@ class SystemPromptBuilder:
         skill_few_shot_examples: Optional[List[str]] = None,
     ) -> None:
         self._agent_template = agent_template
+        self._base_config_dir = get_config_dir()
         _mf = memory_files_config or MemoryFilesConfig()
         self._mf_config = self._resolve_persona(_mf)
         self._sp_config = system_prompt_config or SystemPromptConfig()
@@ -50,14 +51,15 @@ class SystemPromptBuilder:
             self._skill_few_shot = list(skill_few_shot or [])
         self._frozen_prefix: Optional[str] = None
         self._frozen_sections: Optional[list[PromptSection]] = None
+        self._tenant_frozen_prefixes: dict[str, str] = {}
+        self._tenant_frozen_sections: dict[str, list[PromptSection]] = {}
 
     def build(self) -> str:
-        if self._frozen_prefix is None:
-            self._frozen_prefix = self._build_frozen_prefix()
-        parts = [self._frozen_prefix]
+        frozen_prefix = self._get_frozen_prefix()
+        parts = [frozen_prefix]
         time_section = self.current_time_section()
         if time_section:
-            parts.append(f"\n\n{time_section}" if self._frozen_prefix else time_section)
+            parts.append(f"\n\n{time_section}" if frozen_prefix else time_section)
         if self._session_context:
             parts.append(f"\n\n## Session Context\n\n{self._session_context}")
         if self._previous_state:
@@ -109,32 +111,63 @@ class SystemPromptBuilder:
         return sections
 
     def _get_frozen_sections(self) -> list[PromptSection]:
+        subject = get_tenant_subject()
+        if subject:
+            sections = self._tenant_frozen_sections.get(subject)
+            if sections is None:
+                sections = self._build_frozen_sections()
+                self._tenant_frozen_sections[subject] = sections
+            return sections
         if self._frozen_sections is None:
             self._frozen_sections = self._build_frozen_sections()
         return self._frozen_sections
+
+    def _get_frozen_prefix(self) -> str:
+        subject = get_tenant_subject()
+        if not subject:
+            if self._frozen_prefix is None:
+                self._frozen_prefix = self._build_frozen_prefix()
+            return self._frozen_prefix
+        prefix = self._tenant_frozen_prefixes.get(subject)
+        if prefix is None:
+            prefix = self._build_frozen_prefix()
+            self._tenant_frozen_prefixes[subject] = prefix
+        return prefix
 
     def _persona_sections(self) -> list[str]:
         """The SOUL / MEMORY / USER sections (no agent template, no skills)."""
         sections: list[str] = []
         soul = self._load_file(
-            self._mf_config.soul_path,
+            self._tenant_persona_path(self._mf_config.soul_path),
             self._sp_config.soul_max_chars,
         )
         if soul:
             sections.append(f"## Agent Persona\n\n{soul}")
         memory = self._load_file(
-            self._mf_config.memory_path,
+            self._tenant_persona_path(self._mf_config.memory_path),
             self._sp_config.memory_max_chars,
         )
         if memory:
             sections.append(f"## Agent Memory\n\n{memory}")
         user = self._load_file(
-            self._mf_config.user_path,
+            self._tenant_persona_path(self._mf_config.user_path),
             self._sp_config.user_max_chars,
         )
         if user:
             sections.append(f"## User Profile\n\n{user}")
         return sections
+
+    def _tenant_persona_path(self, path_str: str) -> str:
+        """Map config-owned persona files into the active account directory."""
+        if not path_str or not get_tenant_subject():
+            return path_str
+        try:
+            relative_path = (
+                Path(path_str).expanduser().relative_to(self._base_config_dir)
+            )
+        except ValueError:
+            relative_path = Path(path_str).expanduser().name
+        return str(get_config_dir() / relative_path)
 
     def persona_sections(self) -> str:
         """Just the SOUL / MEMORY / USER persona, joined.
@@ -215,21 +248,21 @@ class SystemPromptBuilder:
             sections=sections,
             name="soul",
             heading="Agent Persona",
-            path_str=self._mf_config.soul_path,
+            path_str=self._tenant_persona_path(self._mf_config.soul_path),
             max_chars=self._sp_config.soul_max_chars,
         )
         self._append_file_section(
             sections=sections,
             name="memory",
             heading="Agent Memory",
-            path_str=self._mf_config.memory_path,
+            path_str=self._tenant_persona_path(self._mf_config.memory_path),
             max_chars=self._sp_config.memory_max_chars,
         )
         self._append_file_section(
             sections=sections,
             name="user",
             heading="User Profile",
-            path_str=self._mf_config.user_path,
+            path_str=self._tenant_persona_path(self._mf_config.user_path),
             max_chars=self._sp_config.user_max_chars,
         )
         return sections

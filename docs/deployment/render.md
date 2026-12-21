@@ -34,6 +34,31 @@ independent, so you can keep using Gemini for chat while speech is enabled.
 When the local voice backend is unavailable, spoken replies use Gemini's
 `Charon` voice by default; no additional speech API key is required.
 
+## Optional Google sign-in for multiple accounts
+
+Google sign-in is disabled unless all of the following Render environment
+variables are set:
+
+| Variable | Value |
+|---|---|
+| `JARVIS_MULTIUSER_ENABLED` | `true` |
+| `GOOGLE_CLIENT_ID` | OAuth 2.0 client ID |
+| `GOOGLE_CLIENT_SECRET` | OAuth 2.0 client secret |
+| `GOOGLE_REDIRECT_URI` | `https://<your-service>.onrender.com/api/auth/google/callback` |
+
+In Google Cloud Console, create a **Web application** OAuth client and add the
+same redirect URI under **Authorized redirect URIs**. Configure the consent
+screen for external users and publish it if accounts beyond your test-user
+list should be able to sign in. OpenJarvis does not restrict sign-in to a
+specific Google account or domain.
+
+Keep the Blueprint-generated `OPENJARVIS_API_KEY` configured: it signs the
+HTTP-only browser sessions. Once multi-user sign-in is enabled, API and
+WebSocket endpoints require a Google session; the API key alone no longer
+authorizes access. Each account's server-side files and databases are stored
+in a separate directory. Use a persistent Render disk for durable state; the
+free service filesystem is ephemeral as described below.
+
 ## Storage and free-instance limits
 
 !!! warning "Free instances do not preserve OpenJarvis data"

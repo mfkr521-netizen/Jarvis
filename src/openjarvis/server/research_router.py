@@ -38,7 +38,7 @@ from openjarvis.agents.research_loop import (
 from openjarvis.connectors.embeddings import OllamaEmbedder
 from openjarvis.connectors.hybrid_search import HybridSearch
 from openjarvis.connectors.store import KnowledgeStore
-from openjarvis.core.config import DEFAULT_CONFIG_DIR, JarvisConfig, load_config
+from openjarvis.core.config import JarvisConfig, load_config
 from openjarvis.core.types import TelemetryRecord
 from openjarvis.engine._base import InferenceEngine
 from openjarvis.engine._discovery import get_engine
@@ -163,7 +163,9 @@ def _record_research_telemetry(
     """
     if not usage:
         return
-    db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
+    from openjarvis.core.paths import get_config_dir
+
+    db_path = get_config_dir() / "telemetry.db"
     try:
         store = TelemetryStore(db_path)
     except Exception as exc:  # noqa: BLE001

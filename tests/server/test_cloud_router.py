@@ -210,6 +210,25 @@ def test_load_keys_strips_enclosing_quotes(tmp_path, monkeypatch):
     assert keys["OPENROUTER_API_KEY"] == "sk-or-test"
 
 
+def test_load_keys_reads_account_scoped_file(tmp_path, monkeypatch):
+    from openjarvis.core.paths import get_config_dir, tenant_context
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "shared"))
+    shared_file = get_config_dir() / "cloud-keys.env"
+    shared_file.parent.mkdir(parents=True, exist_ok=True)
+    shared_file.write_text("OPENAI_API_KEY=shared-key")
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", shared_file)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    with tenant_context("account-one"):
+        account_file = get_config_dir() / "cloud-keys.env"
+        account_file.parent.mkdir(parents=True, exist_ok=True)
+        account_file.write_text("OPENAI_API_KEY=account-key")
+        assert cloud_router._load_keys()["OPENAI_API_KEY"] == "account-key"
+    with tenant_context("account-two"):
+        assert "OPENAI_API_KEY" not in cloud_router._load_keys()
+
+
 def test_load_keys_utf8_with_unicode_comments(tmp_path, monkeypatch):
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_text(

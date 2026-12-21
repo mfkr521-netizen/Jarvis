@@ -18,12 +18,20 @@ from urllib.parse import urlencode
 
 from openjarvis.core import open_browser
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
 
 # ---------------------------------------------------------------------------
 # Connector credentials directory
 # ---------------------------------------------------------------------------
 
 _CONNECTORS_DIR = DEFAULT_CONFIG_DIR / "connectors"
+
+
+def _connectors_dir() -> Path:
+    """Resolve connector credentials within the active account directory."""
+    if get_tenant_subject():
+        return get_config_dir() / "connectors"
+    return _CONNECTORS_DIR
 
 # ---------------------------------------------------------------------------
 # OAuth provider registry
@@ -145,7 +153,7 @@ def get_client_credentials(
     """
     # Check credential files
     for filename in provider.credential_files:
-        path = _CONNECTORS_DIR / filename
+        path = _connectors_dir() / filename
         tokens = load_tokens(str(path))
         if tokens and tokens.get("client_id") and tokens.get("client_secret"):
             return tokens["client_id"], tokens["client_secret"]
@@ -167,7 +175,7 @@ def save_client_credentials(
 ) -> None:
     """Persist client credentials so the user never has to enter them again."""
     for filename in provider.credential_files:
-        path = _CONNECTORS_DIR / filename
+        path = _connectors_dir() / filename
         existing = load_tokens(str(path)) or {}
         existing["client_id"] = client_id
         existing["client_secret"] = client_secret
@@ -179,6 +187,11 @@ def save_client_credentials(
 # ---------------------------------------------------------------------------
 
 _SHARED_GOOGLE_CREDENTIALS_PATH: str = str(_CONNECTORS_DIR / "google.json")
+
+
+def _shared_google_credentials_path() -> str:
+    """Resolve shared Google tokens within the active account directory."""
+    return str(_connectors_dir() / "google.json")
 
 _GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 _DEFAULT_REDIRECT_URI = "http://localhost:8789/callback"
@@ -236,8 +249,9 @@ def resolve_google_credentials(connector_path: str) -> str:
     """
     if Path(connector_path).exists():
         return connector_path
-    if Path(_SHARED_GOOGLE_CREDENTIALS_PATH).exists():
-        return _SHARED_GOOGLE_CREDENTIALS_PATH
+    shared_path = _shared_google_credentials_path()
+    if Path(shared_path).exists():
+        return shared_path
     return connector_path
 
 
@@ -542,8 +556,9 @@ def run_oauth_flow(
 
     # Also save to the shared Google credentials file so that all Google
     # connectors can use this token without a separate OAuth flow.
-    if credentials_path != _SHARED_GOOGLE_CREDENTIALS_PATH:
-        save_tokens(_SHARED_GOOGLE_CREDENTIALS_PATH, token_payload)
+    shared_path = _shared_google_credentials_path()
+    if credentials_path != shared_path:
+        save_tokens(shared_path, token_payload)
 
     return tokens
 
@@ -734,6 +749,6 @@ def run_connector_oauth(
 
     # Save to all credential files for this provider
     for filename in provider.credential_files:
-        save_tokens(str(_CONNECTORS_DIR / filename), payload)
+        save_tokens(str(_connectors_dir() / filename), payload)
 
     return tokens
