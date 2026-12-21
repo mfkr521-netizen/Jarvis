@@ -84,6 +84,34 @@ function teardown(): void {
   if (hasBrowserTts()) window.speechSynthesis.cancel();
 }
 
+function speakInBrowser(
+  id: string,
+  text: string,
+  mine: number,
+  set: (partial: Partial<TtsStore>) => void,
+): boolean {
+  if (!hasBrowserTts() || mine !== token) return false;
+
+  teardown();
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = navigator.language || 'en-US';
+    utterance.onend = () => {
+      if (mine === token) set({ state: 'idle', speakingId: null });
+    };
+    utterance.onerror = () => {
+      if (mine === token) {
+        set({ state: 'idle', speakingId: null, error: 'Browser speech playback failed', errorId: id });
+      }
+    };
+    window.speechSynthesis.speak(utterance);
+    set({ state: 'speaking', speakingId: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const useTtsStore = create<TtsStore>((set, get) => ({
   state: 'idle',
   speakingId: null,
@@ -143,6 +171,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
       };
       el.onerror = () => {
         if (mine !== token) return;
+        if (speakInBrowser(id, trimmed, mine, set)) return;
         teardown();
         set({ state: 'idle', speakingId: null, error: 'Playback failed', errorId: id });
       };
@@ -152,24 +181,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     } catch (err) {
       if (mine !== token) return;
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (hasBrowserTts() && mine === token) {
-        teardown();
-        const utterance = new SpeechSynthesisUtterance(trimmed);
-        utterance.lang = navigator.language || 'en-US';
-        utterance.onend = () => {
-          if (mine === token) set({ state: 'idle', speakingId: null });
-        };
-        utterance.onerror = () => {
-          if (mine === token) set({ state: 'idle', speakingId: null, error: 'Browser speech playback failed', errorId: id });
-        };
-        try {
-          window.speechSynthesis.speak(utterance);
-          set({ state: 'speaking', speakingId: id });
-          return;
-        } catch {
-          // Fall through to the server error below.
-        }
-      }
+      if (speakInBrowser(id, trimmed, mine, set)) return;
       teardown();
       set({
         state: 'idle',

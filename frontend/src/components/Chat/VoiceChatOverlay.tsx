@@ -7,6 +7,7 @@ interface VoiceChatOverlayProps {
   transcript: string;
   supportsLiveTranscription: boolean;
   onSendRecording: () => void;
+  onInterrupt: () => void;
   onEnd: () => void;
 }
 
@@ -15,6 +16,7 @@ export function VoiceChatOverlay({
   transcript,
   supportsLiveTranscription,
   onSendRecording,
+  onInterrupt,
   onEnd,
 }: VoiceChatOverlayProps) {
   const status = {
@@ -43,19 +45,23 @@ export function VoiceChatOverlay({
           <div
             className="absolute inset-0 rounded-full animate-pulse"
             style={{
-              background: 'radial-gradient(circle, var(--color-accent) 0%, transparent 72%)',
-              opacity: phase === 'listening' ? 0.35 : 0.55,
+              background: 'radial-gradient(circle, var(--color-accent) 0%, transparent 68%)',
+              opacity: phase === 'listening' ? 0.3 : 0.65,
               filter: 'blur(8px)',
+              transform: phase === 'speaking' ? 'scale(1.12)' : undefined,
+              transition: 'transform 250ms ease, opacity 250ms ease',
             }}
           />
           <div
-            className="relative flex h-28 w-28 items-center justify-center rounded-full"
+            className="relative flex h-28 w-28 items-center justify-center rounded-full transition-transform duration-300"
             style={{
-              background: 'radial-gradient(circle at 35% 30%, #9a8cff, var(--color-accent) 55%, #202052)',
-              border: '1px solid rgba(255,255,255,0.35)',
+              background: 'radial-gradient(circle at 35% 28%, #c1b8ff, var(--color-accent) 48%, #29235f)',
+              border: '1px solid rgba(255,255,255,0.45)',
               boxShadow: '0 0 42px color-mix(in srgb, var(--color-accent) 65%, transparent)',
               color: 'white',
+              transform: phase === 'speaking' ? 'scale(1.06)' : undefined,
             }}
+            aria-hidden="true"
           >
             <AudioLines size={34} strokeWidth={1.7} />
           </div>
@@ -81,6 +87,17 @@ export function VoiceChatOverlay({
               style={{ background: 'var(--color-accent)', color: 'white' }}
             >
               Send voice message
+            </button>
+          )}
+          {phase !== 'listening' && (
+            <button
+              type="button"
+              onClick={onInterrupt}
+              className="flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium cursor-pointer"
+              style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
+            >
+              <Square size={14} />
+              Stop response
             </button>
           )}
           <button

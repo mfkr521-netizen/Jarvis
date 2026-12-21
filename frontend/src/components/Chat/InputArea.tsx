@@ -177,6 +177,7 @@ export function InputArea() {
   const voiceChatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceChatActiveRef = useRef(false);
   const voiceChatRecordingRef = useRef(false);
+  const voiceTurnIdRef = useRef(0);
 
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
@@ -254,6 +255,12 @@ export function InputArea() {
     }
   }, [speechState, startRecording, stopRecording]);
 
+  const preventAutoplayAfterStop = useCallback(() => {
+    const messages = useAppStore.getState().messages;
+    const last = messages[messages.length - 1];
+    if (last?.role === 'assistant') useTtsStore.getState().markAutoSpoken(last.id);
+  }, []);
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -262,13 +269,14 @@ export function InputArea() {
   }, [input]);
 
   const stopStreaming = useCallback(() => {
+    preventAutoplayAfterStop();
     abortRef.current?.abort();
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
     resetStream();
-  }, [resetStream]);
+  }, [preventAutoplayAfterStop, resetStream]);
 
   const sendMessage = useCallback(async (providedText?: string) => {
     const text = (providedText ?? input).trim();
@@ -693,6 +701,11 @@ export function InputArea() {
   ]);
 
   const endVoiceChat = useCallback(() => {
+    voiceTurnIdRef.current += 1;
+    if (isCurrentChatStreaming) {
+      preventAutoplayAfterStop();
+      abortRef.current?.abort();
+    }
     voiceChatActiveRef.current = false;
     setVoiceChatActive(false);
     setVoiceChatPhase('listening');
@@ -712,7 +725,7 @@ export function InputArea() {
         })
         .catch(() => {});
     }
-  }, [stopRecording]);
+  }, [isCurrentChatStreaming, preventAutoplayAfterStop, stopRecording]);
 
   const resumeVoiceChat = useCallback(async () => {
     if (!voiceChatActiveRef.current) return;
@@ -730,10 +743,15 @@ export function InputArea() {
       return;
     }
 
+    const turnId = ++voiceTurnIdRef.current;
     setVoiceChatLastUtterance(text.trim());
     setVoiceChatPhase('thinking');
     await sendMessage(text);
     if (!voiceChatActiveRef.current) return;
+    if (turnId !== voiceTurnIdRef.current) {
+      await resumeVoiceChat();
+      return;
+    }
 
     const messages = useAppStore.getState().messages;
     const latest = messages[messages.length - 1];
@@ -745,6 +763,10 @@ export function InputArea() {
     const tts = useTtsStore.getState();
     await tts.speak(latest.id, stripThinkTags(latest.content));
     if (!voiceChatActiveRef.current) return;
+    if (turnId !== voiceTurnIdRef.current) {
+      await resumeVoiceChat();
+      return;
+    }
 
     const currentTts = useTtsStore.getState();
     if (currentTts.state === 'speaking') {
@@ -755,14 +777,28 @@ export function InputArea() {
     }
   }, [resumeVoiceChat, sendMessage]);
 
+  const interruptVoiceResponse = useCallback(() => {
+    voiceTurnIdRef.current += 1;
+    if (isCurrentChatStreaming) {
+      preventAutoplayAfterStop();
+      abortRef.current?.abort();
+    }
+    useTtsStore.getState().stop();
+  }, [isCurrentChatStreaming, preventAutoplayAfterStop]);
+
   const sendVoiceRecording = useCallback(async () => {
     if (!voiceChatActiveRef.current || !voiceChatRecordingRef.current) return;
     voiceChatRecordingRef.current = false;
+    const turnId = voiceTurnIdRef.current;
     setVoiceChatPhase('thinking');
     try {
       const text = await stopRecording();
       if (!voiceChatActiveRef.current) {
         if (text) setInput((current) => appendTranscript(current, text));
+        return;
+      }
+      if (turnId !== voiceTurnIdRef.current) {
+        await resumeVoiceChat();
         return;
       }
       await processVoiceTurn(text);
@@ -1073,6 +1109,7 @@ export function InputArea() {
           transcript={speechTranscript || voiceChatLastUtterance}
           supportsLiveTranscription={supportsLiveTranscription}
           onSendRecording={sendVoiceRecording}
+          onInterrupt={interruptVoiceResponse}
           onEnd={endVoiceChat}
         />
       )}
