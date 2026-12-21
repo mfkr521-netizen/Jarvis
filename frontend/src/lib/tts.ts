@@ -20,11 +20,14 @@ interface TtsStore {
   errorId: string | null;
   /** null until the health probe has answered. */
   available: boolean | null;
+  /** Prevents normal reply autoplay from duplicating voice-chat playback. */
+  voiceChatActive: boolean;
   /** Last message spoken by autoplay, so a re-render never repeats it. */
   autoSpokenId: string | null;
   speak: (id: string, text: string) => Promise<void>;
   stop: () => void;
   ensureHealth: () => Promise<void>;
+  setVoiceChatActive: (active: boolean) => void;
   markAutoSpoken: (id: string) => void;
 }
 
@@ -36,9 +39,8 @@ let controller: AbortController | null = null;
 let token = 0;
 let healthProbe: Promise<void> | null = null;
 
-function hasAndroidBrowserTts(): boolean {
+function hasBrowserTts(): boolean {
   return typeof window !== 'undefined'
-    && window.location.hostname === 'appassets.androidplatform.net'
     && 'speechSynthesis' in window
     && 'SpeechSynthesisUtterance' in window;
 }
@@ -79,7 +81,7 @@ function teardown(): void {
     controller.abort();
     controller = null;
   }
-  if (hasAndroidBrowserTts()) window.speechSynthesis.cancel();
+  if (hasBrowserTts()) window.speechSynthesis.cancel();
 }
 
 export const useTtsStore = create<TtsStore>((set, get) => ({
@@ -88,23 +90,26 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
   error: null,
   errorId: null,
   available: null,
+  voiceChatActive: false,
   autoSpokenId: null,
 
   ensureHealth: () => {
     if (healthProbe) return healthProbe;
     healthProbe = fetchTtsHealth()
       .then((health) => {
-        const available = health.available || hasAndroidBrowserTts();
+        const available = health.available || hasBrowserTts();
         set({ available });
         if (!available) healthProbe = null;
       })
       .catch(() => {
-        const available = hasAndroidBrowserTts();
+        const available = hasBrowserTts();
         set({ available });
         if (!available) healthProbe = null;
       });
     return healthProbe;
   },
+
+  setVoiceChatActive: (active) => set({ voiceChatActive: active }),
 
   markAutoSpoken: (id: string) => set({ autoSpokenId: id }),
 
@@ -147,7 +152,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     } catch (err) {
       if (mine !== token) return;
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (hasAndroidBrowserTts() && mine === token) {
+      if (hasBrowserTts() && mine === token) {
         teardown();
         const utterance = new SpeechSynthesisUtterance(trimmed);
         utterance.lang = navigator.language || 'en-US';
@@ -155,7 +160,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
           if (mine === token) set({ state: 'idle', speakingId: null });
         };
         utterance.onerror = () => {
-          if (mine === token) set({ state: 'idle', speakingId: null, error: 'Android speech playback failed', errorId: id });
+          if (mine === token) set({ state: 'idle', speakingId: null, error: 'Browser speech playback failed', errorId: id });
         };
         try {
           window.speechSynthesis.speak(utterance);
@@ -193,6 +198,7 @@ export function __resetTtsForTests(): void {
     error: null,
     errorId: null,
     available: null,
+    voiceChatActive: false,
     autoSpokenId: null,
   });
 }

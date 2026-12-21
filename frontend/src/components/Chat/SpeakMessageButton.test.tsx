@@ -1,16 +1,32 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../lib/store', () => ({
-  useAppStore: (selector: (state: { settings: { voiceOutputEnabled: boolean } }) => unknown) =>
-    selector({ settings: { voiceOutputEnabled: true } }),
-}));
 vi.mock('../../hooks/useTts', () => ({ useTts: vi.fn() }));
 
 import { useTts } from '../../hooks/useTts';
 import { SpeakMessageButton } from './SpeakMessageButton';
 
 describe('read-aloud feedback', () => {
+  it('shows a read-aloud button whenever a voice backend is available', () => {
+    vi.mocked(useTts).mockReturnValue({
+      available: true,
+      state: 'idle',
+      speakingId: null,
+      error: null,
+      errorId: null,
+      speak: vi.fn(async () => {}),
+      stop: vi.fn(),
+      isLoading: false,
+      isSpeaking: false,
+    });
+
+    const markup = renderToStaticMarkup(
+      <SpeakMessageButton messageId="message" content="Hello" />,
+    );
+
+    expect(markup).toContain('Read message aloud');
+  });
+
   it('shows a playback error beside the message that failed', () => {
     vi.mocked(useTts).mockReturnValue({
       available: true,

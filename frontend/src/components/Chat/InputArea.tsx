@@ -1,17 +1,20 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search, ImagePlus, X } from 'lucide-react';
+import { Send, Square, Paperclip, Search, ImagePlus, X, AudioLines } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
 import { apiFetch, fetchSavings, generateImage } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
+import { stripThinkTags } from '../../lib/message-text';
+import { useTtsStore } from '../../lib/tts';
 import {
   audioFromCompletionChunk,
   engineFromCompletionChunk,
   resolveChatEngine,
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
+import { VoiceChatOverlay, type VoiceChatPhase } from './VoiceChatOverlay';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
   ChatMessage,
@@ -27,6 +30,12 @@ const MAX_CHAT_ATTACHMENTS = 3;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 const MAX_COMPRESSED_IMAGE_CHARS = 1_000_000;
+
+function appendTranscript(current: string, addition: string): string {
+  const text = addition.trim();
+  if (!text) return current;
+  return current.trim() ? `${current.trimEnd()} ${text}` : text;
+}
 
 async function prepareAttachment(file: File): Promise<ChatAttachment> {
   if (file.type.startsWith('image/')) {
@@ -158,10 +167,16 @@ export function InputArea() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [imageMode, setImageMode] = useState(false);
   const [isPreparingAttachments, setIsPreparingAttachments] = useState(false);
+  const [voiceChatActive, setVoiceChatActive] = useState(false);
+  const [voiceChatPhase, setVoiceChatPhase] = useState<VoiceChatPhase>('listening');
+  const [voiceChatLastUtterance, setVoiceChatLastUtterance] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const voiceChatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voiceChatActiveRef = useRef(false);
+  const voiceChatRecordingRef = useRef(false);
 
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
@@ -185,9 +200,12 @@ export function InputArea() {
     state: speechState,
     error: speechError,
     available: speechAvailable,
+    transcript: speechTranscript,
+    supportsLiveTranscription,
     startRecording,
     stopRecording,
   } = useSpeech();
+  const ttsState = useTtsStore((s) => s.state);
 
   // Abort in-flight stream when the user switches models mid-generation.
   // This prevents errors from trying to continue a stream with a stale model.
@@ -211,6 +229,9 @@ export function InputArea() {
     : !speechAvailable ? 'no-backend'
     : streamState.isStreaming ? 'streaming'
     : undefined;
+  const visibleInput = speechTranscript
+    ? `${input}${input && !/\s$/.test(input) ? ' ' : ''}${speechTranscript}`
+    : input;
 
   useEffect(() => {
     if (speechError) {
@@ -223,7 +244,7 @@ export function InputArea() {
       try {
         const text = await stopRecording();
         if (text) {
-          setInput((prev) => (prev ? prev + ' ' + text : text));
+          setInput((prev) => appendTranscript(prev, text));
         }
       } catch {
         // Error is captured in useSpeech
@@ -249,8 +270,8 @@ export function InputArea() {
     resetStream();
   }, [resetStream]);
 
-  const sendMessage = useCallback(async () => {
-    const text = input.trim();
+  const sendMessage = useCallback(async (providedText?: string) => {
+    const text = (providedText ?? input).trim();
     if ((!text && attachments.length === 0) || streamState.isStreaming) return;
     if (imageMode && !text) {
       toast.error('Describe the image you want to create');
@@ -671,6 +692,171 @@ export function InputArea() {
     maxTokens,
   ]);
 
+  const endVoiceChat = useCallback(() => {
+    voiceChatActiveRef.current = false;
+    setVoiceChatActive(false);
+    setVoiceChatPhase('listening');
+    setVoiceChatLastUtterance('');
+    useTtsStore.getState().setVoiceChatActive(false);
+    useTtsStore.getState().stop();
+    if (voiceChatTimerRef.current) {
+      clearTimeout(voiceChatTimerRef.current);
+      voiceChatTimerRef.current = null;
+    }
+
+    if (voiceChatRecordingRef.current) {
+      voiceChatRecordingRef.current = false;
+      void stopRecording()
+        .then((text) => {
+          if (text) setInput((current) => appendTranscript(current, text));
+        })
+        .catch(() => {});
+    }
+  }, [stopRecording]);
+
+  const resumeVoiceChat = useCallback(async () => {
+    if (!voiceChatActiveRef.current) return;
+    setVoiceChatLastUtterance('');
+    setVoiceChatPhase('listening');
+    const started = await startRecording();
+    voiceChatRecordingRef.current = started;
+    if (!started) endVoiceChat();
+  }, [startRecording, endVoiceChat]);
+
+  const processVoiceTurn = useCallback(async (text: string) => {
+    if (!voiceChatActiveRef.current) return;
+    if (!text.trim()) {
+      await resumeVoiceChat();
+      return;
+    }
+
+    setVoiceChatLastUtterance(text.trim());
+    setVoiceChatPhase('thinking');
+    await sendMessage(text);
+    if (!voiceChatActiveRef.current) return;
+
+    const messages = useAppStore.getState().messages;
+    const latest = messages[messages.length - 1];
+    if (!latest || latest.role !== 'assistant' || !latest.content.trim()) {
+      await resumeVoiceChat();
+      return;
+    }
+
+    const tts = useTtsStore.getState();
+    await tts.speak(latest.id, stripThinkTags(latest.content));
+    if (!voiceChatActiveRef.current) return;
+
+    const currentTts = useTtsStore.getState();
+    if (currentTts.state === 'speaking') {
+      setVoiceChatPhase('speaking');
+    } else {
+      if (currentTts.error) toast.error(currentTts.error, { duration: 8000 });
+      await resumeVoiceChat();
+    }
+  }, [resumeVoiceChat, sendMessage]);
+
+  const sendVoiceRecording = useCallback(async () => {
+    if (!voiceChatActiveRef.current || !voiceChatRecordingRef.current) return;
+    voiceChatRecordingRef.current = false;
+    setVoiceChatPhase('thinking');
+    try {
+      const text = await stopRecording();
+      if (!voiceChatActiveRef.current) {
+        if (text) setInput((current) => appendTranscript(current, text));
+        return;
+      }
+      await processVoiceTurn(text);
+    } catch (err) {
+      if (voiceChatActiveRef.current) {
+        toast.error(err instanceof Error ? err.message : 'Transcription failed');
+        await resumeVoiceChat();
+      }
+    }
+  }, [processVoiceTurn, resumeVoiceChat, stopRecording]);
+
+  const startVoiceChat = useCallback(async () => {
+    if (!selectedModel) {
+      toast.error('Pick a model first (⌘K)');
+      return;
+    }
+    if (
+      streamState.isStreaming
+      || modelLoading
+      || !speechAvailable
+      || speechState !== 'idle'
+    ) return;
+
+    const started = await startRecording();
+    if (!started) return;
+
+    voiceChatActiveRef.current = true;
+    voiceChatRecordingRef.current = true;
+    setVoiceChatActive(true);
+    setVoiceChatLastUtterance('');
+    setVoiceChatPhase('listening');
+    useTtsStore.getState().setVoiceChatActive(true);
+    await useTtsStore.getState().ensureHealth();
+    if (!useTtsStore.getState().available) {
+      toast.error('Voice output is unavailable in this browser');
+      endVoiceChat();
+    }
+  }, [
+    endVoiceChat,
+    modelLoading,
+    selectedModel,
+    speechAvailable,
+    speechState,
+    startRecording,
+    streamState.isStreaming,
+  ]);
+
+  useEffect(() => {
+    if (
+      !voiceChatActive
+      || voiceChatPhase !== 'listening'
+      || !supportsLiveTranscription
+      || speechState !== 'recording'
+      || !speechTranscript.trim()
+    ) {
+      return;
+    }
+
+    if (voiceChatTimerRef.current) clearTimeout(voiceChatTimerRef.current);
+    voiceChatTimerRef.current = setTimeout(() => {
+      void sendVoiceRecording();
+    }, 1100);
+
+    return () => {
+      if (voiceChatTimerRef.current) {
+        clearTimeout(voiceChatTimerRef.current);
+        voiceChatTimerRef.current = null;
+      }
+    };
+  }, [
+    sendVoiceRecording,
+    speechState,
+    speechTranscript,
+    supportsLiveTranscription,
+    voiceChatActive,
+    voiceChatPhase,
+  ]);
+
+  useEffect(() => {
+    if (voiceChatActive && voiceChatPhase === 'speaking' && ttsState === 'idle') {
+      void resumeVoiceChat();
+    }
+  }, [resumeVoiceChat, ttsState, voiceChatActive, voiceChatPhase]);
+
+  useEffect(() => () => {
+    voiceChatActiveRef.current = false;
+    useTtsStore.getState().setVoiceChatActive(false);
+    if (voiceChatTimerRef.current) clearTimeout(voiceChatTimerRef.current);
+    if (voiceChatRecordingRef.current) {
+      voiceChatRecordingRef.current = false;
+      void stopRecording().catch(() => {});
+    }
+  }, [stopRecording]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -818,13 +1004,14 @@ export function InputArea() {
         </button>
         <textarea
           ref={textareaRef}
-          value={input}
+          value={visibleInput}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={selectedModel ? (imageMode ? 'Describe the image to create...' : 'Message Jarvis...') : 'Pick a model first (⌘K)...'}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
+          readOnly={speechState === 'recording'}
           disabled={streamState.isStreaming || modelLoading}
         />
         {isCurrentChatStreaming ? (
@@ -845,7 +1032,22 @@ export function InputArea() {
               reason={micReason}
             />
             <button
-              onClick={sendMessage}
+              type="button"
+              onClick={startVoiceChat}
+              disabled={!speechAvailable || !selectedModel || streamState.isStreaming || modelLoading || speechState !== 'idle'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform cursor-pointer disabled:cursor-default disabled:opacity-35 hover:scale-105"
+              style={{
+                background: 'linear-gradient(135deg, var(--color-accent), #6f5cff)',
+                color: 'white',
+                boxShadow: '0 0 18px color-mix(in srgb, var(--color-accent) 35%, transparent)',
+              }}
+              title="Start voice chat"
+              aria-label="Start voice chat"
+            >
+              <AudioLines size={17} />
+            </button>
+            <button
+              onClick={() => { void sendMessage(); }}
               disabled={streamState.isStreaming || isPreparingAttachments || (!input.trim() && attachments.length === 0) || modelLoading || !selectedModel}
               title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
@@ -865,6 +1067,15 @@ export function InputArea() {
           <kbd className="font-mono">Shift+Enter</kbd> for new line
         </span>
       </div>
+      {voiceChatActive && (
+        <VoiceChatOverlay
+          phase={voiceChatPhase}
+          transcript={speechTranscript || voiceChatLastUtterance}
+          supportsLiveTranscription={supportsLiveTranscription}
+          onSendRecording={sendVoiceRecording}
+          onEnd={endVoiceChat}
+        />
+      )}
     </div>
   );
 }

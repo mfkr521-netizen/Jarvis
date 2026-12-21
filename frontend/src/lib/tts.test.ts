@@ -161,6 +161,50 @@ describe('shared voice output', () => {
     expect(useTtsStore.getState().state).toBe('idle');
   });
 
+  it('falls back to browser speech when server synthesis fails', async () => {
+    const spoken: Array<{ text: string; lang: string }> = [];
+    class FakeUtterance {
+      lang = '';
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      constructor(readonly text: string) {}
+    }
+    const speechSynthesis = {
+      cancel: vi.fn(),
+      speak: vi.fn((utterance: FakeUtterance) => {
+        spoken.push({ text: utterance.text, lang: utterance.lang });
+      }),
+    };
+    vi.stubGlobal('window', {
+      location: { hostname: 'jarvis.example' },
+      speechSynthesis,
+      SpeechSynthesisUtterance: FakeUtterance,
+    });
+    vi.stubGlobal('navigator', { language: 'ru-RU' });
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+    synth.mockRejectedValue(new Error('TTS backend failed'));
+
+    await useTtsStore.getState().speak('m1', 'Привет, Джарвис');
+
+    expect(spoken).toEqual([{ text: 'Привет, Джарвис', lang: 'ru-RU' }]);
+    expect(useTtsStore.getState().state).toBe('speaking');
+  });
+
+  it('treats browser speech as an available voice backend', async () => {
+    class FakeUtterance {}
+    vi.stubGlobal('window', {
+      location: { hostname: 'jarvis.example' },
+      speechSynthesis: { cancel: vi.fn(), speak: vi.fn() },
+      SpeechSynthesisUtterance: FakeUtterance,
+    });
+    health.mockResolvedValue({ available: false });
+
+    await useTtsStore.getState().ensureHealth();
+
+    expect(useTtsStore.getState().available).toBe(true);
+  });
+
   it('ignores empty text', async () => {
     await useTtsStore.getState().speak('m1', '   ');
     expect(synth).not.toHaveBeenCalled();
