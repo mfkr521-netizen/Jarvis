@@ -102,6 +102,8 @@ def _run_serve(
     set_system_spy,
     security_primitives=None,
     channel_backend=None,
+    engine_key=None,
+    discover_engines_fn=None,
 ):
     """Invoke ``jarvis serve`` with all heavy/blocking pieces stubbed out.
 
@@ -149,7 +151,11 @@ def _run_serve(
 
     monkeypatch.setattr(serve_mod, "load_config", lambda *a, **k: config)
     monkeypatch.setattr(serve_mod, "get_engine", lambda *a, **k: ("mock", engine))
-    monkeypatch.setattr(serve_mod, "discover_engines", lambda *a, **k: {})
+    monkeypatch.setattr(
+        serve_mod,
+        "discover_engines",
+        discover_engines_fn or (lambda *a, **k: {}),
+    )
     monkeypatch.setattr(serve_mod, "discover_models", lambda *a, **k: {})
     if channel_backend is not None:
         monkeypatch.setattr(
@@ -177,7 +183,10 @@ def _run_serve(
         ),
         patch("openjarvis.server.daemon.run_server", lambda *a, **k: None),
     ):
-        return CliRunner().invoke(cli, ["serve"], catch_exceptions=False)
+        args = ["serve"]
+        if engine_key:
+            args.extend(["--engine", engine_key])
+        return CliRunner().invoke(cli, args, catch_exceptions=False)
 
 
 def test_serve_does_not_call_systembuilder_build(tmp_path, monkeypatch):
@@ -202,6 +211,26 @@ def test_serve_does_not_call_systembuilder_build(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     build_spy.assert_not_called()
     inject_spy.assert_called_once_with()
+
+
+def test_explicit_cloud_engine_skips_local_engine_discovery(tmp_path, monkeypatch):
+    discover_spy = MagicMock(
+        side_effect=AssertionError(
+            "An explicit cloud deployment must not probe local inference engines."
+        )
+    )
+
+    result = _run_serve(
+        tmp_path,
+        monkeypatch,
+        build_spy=MagicMock(),
+        set_system_spy=MagicMock(),
+        engine_key="cloud",
+        discover_engines_fn=discover_spy,
+    )
+
+    assert result.exit_code == 0, result.output
+    discover_spy.assert_not_called()
 
 
 def test_serve_passes_environment_cors_origins(tmp_path, monkeypatch):

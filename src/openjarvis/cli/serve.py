@@ -328,9 +328,16 @@ def serve(
     except Exception as exc:
         logger.debug("Engine instrumentation failed: %s", exc)
 
-    # Discover models
-    all_engines = discover_engines(config)
-    all_models = discover_models(all_engines)
+    # An explicitly selected cloud engine is the complete deployment target
+    # for services such as Render. Probing every local backend before binding
+    # the HTTP port is unnecessary there and can block startup on unreachable
+    # inference hosts.
+    if engine_key == "cloud":
+        all_engines = []
+        all_models = {}
+    else:
+        all_engines = discover_engines(config)
+        all_models = discover_models(all_engines)
     for ek, model_ids in all_models.items():
         merge_discovered_models(ek, model_ids)
 
