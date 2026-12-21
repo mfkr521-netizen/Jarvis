@@ -568,7 +568,10 @@ export const useAppStore = create<AppState>((set, get) => {
     // ── Settings ───────────────────────────────────────────────────
 
     updateSettings: (partial: Partial<Settings>) => {
-      const updated = { ...get().settings, ...partial };
+      const normalized = partial.apiKey !== undefined
+        ? { ...partial, apiKey: partial.apiKey.trim() }
+        : partial;
+      const updated = { ...get().settings, ...normalized };
       saveSettings(updated);
       set({ settings: updated });
     },

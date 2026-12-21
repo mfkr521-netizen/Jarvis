@@ -131,6 +131,16 @@ describe('getApiKey', () => {
     expect(getApiKey()).toBe('sk-local-123');
   });
 
+  it('trims surrounding whitespace from the stored apiKey', async () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ apiUrl: 'http://x', apiKey: '  sk-local-123\n' }),
+    );
+    const { getApiKey, authHeaders } = await freshApi();
+    expect(getApiKey()).toBe('sk-local-123');
+    expect(authHeaders()).toEqual({ Authorization: 'Bearer sk-local-123' });
+  });
+
   it('returns empty string when the blob has no apiKey field', async () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiUrl: 'http://x' }));
     const { getApiKey } = await freshApi();
