@@ -4,16 +4,20 @@ import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
-import { checkHealth } from '../lib/api';
+import { checkApiAuthorization, checkHealth } from '../lib/api';
 
 export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const apiUrl = useAppStore((s) => s.settings.apiUrl);
   const apiKey = useAppStore((s) => s.settings.apiKey);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
+  const [apiAuthStatus, setApiAuthStatus] = useState<
+    'ok' | 'missing' | 'invalid' | 'unavailable'
+  >('unavailable');
 
   useEffect(() => {
     const check = () => checkHealth().then(setApiReachable);
+    checkApiAuthorization().then(setApiAuthStatus);
     check();
     const interval = setInterval(check, 30000);
     const onFocus = () => check();
@@ -54,6 +58,30 @@ export function Layout() {
             style={{ color: 'var(--color-accent)' }}
           >
             Change URL
+          </button>
+        </div>
+      )}
+      {(apiAuthStatus === 'missing' || apiAuthStatus === 'invalid') && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 px-4 py-2 text-sm shrink-0"
+          style={{
+            background: 'color-mix(in srgb, var(--color-error) 8%, transparent)',
+            borderBottom: '1px solid color-mix(in srgb, var(--color-error) 15%, transparent)',
+            color: 'var(--color-text)',
+          }}
+        >
+          <span>
+            {apiAuthStatus === 'missing'
+              ? 'This server requires an API key. Enter OPENJARVIS_API_KEY from the Render service Environment settings.'
+              : 'The API key is incorrect. Check OPENJARVIS_API_KEY in the Render service Environment settings.'}
+          </span>
+          <button
+            onClick={() => navigate('/settings')}
+            className="text-sm underline cursor-pointer ml-auto shrink-0"
+            style={{ color: 'var(--color-accent)' }}
+          >
+            Open Settings
           </button>
         </div>
       )}

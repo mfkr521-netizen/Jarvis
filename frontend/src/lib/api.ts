@@ -305,6 +305,22 @@ export async function fetchServerInfo(): Promise<ServerInfo> {
   return res.json();
 }
 
+export async function checkApiAuthorization(): Promise<
+  'ok' | 'missing' | 'invalid' | 'unavailable'
+> {
+  try {
+    const res = await apiFetch('/v1/info');
+    if (res.ok) return 'ok';
+    if (res.status !== 401) return 'unavailable';
+    const body = await res.json().catch(() => null);
+    if (body?.detail === 'Missing Authorization header') return 'missing';
+    if (body?.detail === 'Invalid API key') return 'invalid';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function checkHealth(): Promise<boolean> {
   if (isTauri()) {
     try {

@@ -266,6 +266,24 @@ describe('apiFetch', () => {
   });
 });
 
+describe('checkApiAuthorization', () => {
+  it('distinguishes a missing server API key from an invalid one', async () => {
+    const { checkApiAuthorization } = await freshApi();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Missing Authorization header' }), {
+        status: 401,
+      }),
+    );
+    await expect(checkApiAuthorization()).resolves.toBe('missing');
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Invalid API key' }), { status: 401 }),
+    );
+    await expect(checkApiAuthorization()).resolves.toBe('invalid');
+  });
+});
+
 describe('managed agent channels', () => {
   beforeEach(() => {
     localStorage.setItem(

@@ -568,7 +568,10 @@ export function SettingsPage() {
                 }}
               />
             </SettingRow>
-            <SettingRow label="API key" description="Required only if the server was started with an API key">
+            <SettingRow
+              label="API key"
+              description="For Render, copy OPENJARVIS_API_KEY from the service's Environment settings. Do not use GEMINI_API_KEY here."
+            >
               <input
                 type="password"
                 value={settings.apiKey}

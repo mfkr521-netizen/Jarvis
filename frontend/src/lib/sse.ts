@@ -1,5 +1,5 @@
 import type { ResearchEvent, SSEEvent } from '../types';
-import { getBase, authHeaders } from './api';
+import { apiFetch, getBase, authHeaders } from './api';
 import { timeZoneHeaders } from './timezone';
 
 export interface ChatRequest {
@@ -14,16 +14,22 @@ export async function* streamChat(
   request: ChatRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<SSEEvent> {
-  const base = getBase();
-  const response = await fetch(`${base}/v1/chat/completions`, {
+  const response = await apiFetch('/v1/chat/completions', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json', ...timeZoneHeaders() }),
+    headers: { 'Content-Type': 'application/json', ...timeZoneHeaders() },
     body: JSON.stringify(request),
     signal,
   });
 
   if (!response.ok) {
-    throw new Error(`Chat request failed: ${response.status}`);
+    const body = await response.json().catch(() => null);
+    const detail = body?.detail || response.statusText;
+    if (response.status === 401 && body?.detail === 'Missing Authorization header') {
+      throw new Error(
+        'This server requires OPENJARVIS_API_KEY. Open Settings → Connection → API key and enter the key from the Render service Environment settings.',
+      );
+    }
+    throw new Error(`Chat request failed: ${response.status} ${detail}`);
   }
 
   const reader = response.body!.getReader();
@@ -75,7 +81,14 @@ export async function* streamResearch(
   });
 
   if (!response.ok) {
-    throw new Error(`Research request failed: ${response.status}`);
+    const body = await response.json().catch(() => null);
+    const detail = body?.detail || response.statusText;
+    if (response.status === 401 && body?.detail === 'Missing Authorization header') {
+      throw new Error(
+        'This server requires OPENJARVIS_API_KEY. Open Settings → Connection → API key and enter the key from the Render service Environment settings.',
+      );
+    }
+    throw new Error(`Research request failed: ${response.status} ${detail}`);
   }
 
   const reader = response.body!.getReader();
