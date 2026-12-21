@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
+import { LogIn } from 'lucide-react';
 import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
-import { checkApiAuthorization, checkHealth } from '../lib/api';
+import { checkApiAuthorization, checkHealth, isTauri } from '../lib/api';
 
 export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
@@ -14,6 +15,22 @@ export function Layout() {
   const [apiAuthStatus, setApiAuthStatus] = useState<
     'ok' | 'missing' | 'invalid' | 'unavailable'
   >('unavailable');
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
+  const [googleAuthenticated, setGoogleAuthenticated] = useState(false);
+
+  useEffect(() => {
+    if (isTauri()) return;
+    fetch('/api/auth/session', { credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((session: { enabled?: boolean; authenticated?: boolean } | null) => {
+        setGoogleAuthEnabled(Boolean(session?.enabled));
+        setGoogleAuthenticated(Boolean(session?.authenticated));
+      })
+      .catch(() => {
+        setGoogleAuthEnabled(false);
+        setGoogleAuthenticated(false);
+      });
+  }, []);
 
   useEffect(() => {
     const check = () => checkHealth().then(setApiReachable);
@@ -84,6 +101,22 @@ export function Layout() {
             Open Settings
           </button>
         </div>
+      )}
+
+      {googleAuthEnabled && !googleAuthenticated && (
+        <button
+          type="button"
+          onClick={() => window.location.assign('/api/auth/google/start')}
+          className="fixed right-4 top-4 z-[60] flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium cursor-pointer shadow-md"
+          style={{
+            background: 'var(--color-bg-secondary)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-text)',
+          }}
+        >
+          <LogIn size={15} />
+          Sign in
+        </button>
       )}
 
       <div className="flex flex-1 min-h-0 relative z-10">

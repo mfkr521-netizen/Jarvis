@@ -191,6 +191,34 @@ describe('shared voice output', () => {
     expect(useTtsStore.getState().state).toBe('speaking');
   });
 
+  it('falls back to browser speech when synthesized audio cannot play', async () => {
+    const speechSynthesis = {
+      cancel: vi.fn(),
+      speak: vi.fn(),
+    };
+    class FakeUtterance {
+      lang = '';
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      constructor(readonly text: string) {}
+    }
+    vi.stubGlobal('window', {
+      location: { hostname: 'jarvis.example' },
+      speechSynthesis,
+      SpeechSynthesisUtterance: FakeUtterance,
+    });
+    vi.stubGlobal('navigator', { language: 'ru-RU' });
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+    synth.mockResolvedValue(new Blob(['invalid audio']));
+
+    await useTtsStore.getState().speak('m1', 'Привет, Джарвис');
+    FakeAudio.instances[0].onerror?.();
+
+    expect(speechSynthesis.speak).toHaveBeenCalledOnce();
+    expect(useTtsStore.getState().state).toBe('speaking');
+  });
+
   it('treats browser speech as an available voice backend', async () => {
     class FakeUtterance {}
     vi.stubGlobal('window', {

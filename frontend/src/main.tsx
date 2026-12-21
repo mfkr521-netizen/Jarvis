@@ -75,8 +75,6 @@ async function bootstrap(): Promise<void> {
             setActiveAccount(session.subject);
           } else {
             setActiveAccount(null);
-            renderLogin('Sign in to access your Jarvis account.', true);
-            return;
           }
         } else {
           setActiveAccount(null);

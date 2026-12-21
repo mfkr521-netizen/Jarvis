@@ -65,13 +65,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if google_auth_enabled(self._api_key)
             else None
         )
-        if google_auth_enabled(self._api_key) and self._requires_auth(request.url.path):
-            if session is None:
-                return JSONResponse(
-                    {"detail": "Google sign-in required"},
-                    status_code=401,
-                )
-        if self._api_key and self._requires_auth(request.url.path):
+        google_auth = google_auth_enabled(self._api_key)
+        if (
+            self._api_key
+            and not google_auth
+            and self._requires_auth(request.url.path)
+        ):
             if not api_key_valid and session is None:
                 detail = "Invalid API key" if auth else "Missing Authorization header"
                 return JSONResponse(
@@ -220,7 +219,7 @@ def authenticate_websocket(
         else None
     )
     if google_auth_enabled(expected_key):
-        return google_session is not None, None
+        return True, selected_protocol
     authorized = header_valid or protocol_valid or google_session is not None
     return authorized, selected_protocol
 

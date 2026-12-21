@@ -95,7 +95,7 @@ def test_google_auth_is_disabled_until_multiuser_flag(monkeypatch, tmp_path):
     assert client.get("/api/auth/google/start").status_code == 404
 
 
-def test_google_auth_rejects_api_key_without_account_session(monkeypatch, tmp_path):
+def test_google_auth_allows_api_key_without_account_session(monkeypatch, tmp_path):
     client = _enable_google_auth(monkeypatch, tmp_path)
 
     response = client.get(
@@ -103,21 +103,18 @@ def test_google_auth_rejects_api_key_without_account_session(monkeypatch, tmp_pa
         headers={"Authorization": f"Bearer {_API_KEY}"},
     )
 
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Google sign-in required"
+    assert response.status_code == 200
+    assert response.json()["user_id"] is None
 
 
-def test_google_auth_rejects_api_key_only_websocket(monkeypatch, tmp_path):
-    import pytest
-    from starlette.websockets import WebSocketDisconnect
-
+def test_google_auth_allows_api_key_only_websocket(monkeypatch, tmp_path):
     client = _enable_google_auth(monkeypatch, tmp_path)
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(
-            "/api/private/ws",
-            headers={"Authorization": f"Bearer {_API_KEY}"},
-        ):
-            pass
+    with client.websocket_connect(
+        "/api/private/ws",
+        headers={"Authorization": f"Bearer {_API_KEY}"},
+    ) as websocket:
+        payload = websocket.receive_json()
+    assert payload["user_id"] is None
 
 
 def test_google_oauth_sets_account_session_and_tenant_context(
