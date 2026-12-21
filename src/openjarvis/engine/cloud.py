@@ -5,6 +5,7 @@ OpenAI, Anthropic, Google, MiniMax, DeepSeek, and Atlas Cloud API backends.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -406,6 +407,26 @@ def _convert_tools_to_google(
             }
         )
     return declarations
+
+
+def _google_parts_for_message(message: Message) -> list[Dict[str, Any]]:
+    """Convert message text and base64 images to Gemini content parts."""
+    parts: list[Dict[str, Any]] = []
+    if message.content:
+        parts.append({"text": message.content})
+    images = message.images or []
+    mime_types = message.metadata.get("image_mime_types", [])
+    for index, image in enumerate(images):
+        mime_type = mime_types[index] if index < len(mime_types) else "image/jpeg"
+        parts.append(
+            {
+                "inline_data": {
+                    "mime_type": mime_type,
+                    "data": base64.b64decode(image, validate=True),
+                }
+            }
+        )
+    return parts or [{"text": ""}]
 
 
 @EngineRegistry.register("cloud")
@@ -937,9 +958,13 @@ class CloudEngine(InferenceEngine):
                     parts.append(fc_part)
                 contents.append({"role": "model", "parts": parts})
             elif m.role.value == "assistant":
-                contents.append({"role": "model", "parts": [{"text": m.content}]})
+                contents.append(
+                    {"role": "model", "parts": _google_parts_for_message(m)}
+                )
             else:
-                contents.append({"role": "user", "parts": [{"text": m.content}]})
+                contents.append(
+                    {"role": "user", "parts": _google_parts_for_message(m)}
+                )
 
         from google.genai import types as genai_types
 
@@ -1470,9 +1495,13 @@ class CloudEngine(InferenceEngine):
             if m.role.value == "system":
                 system_text = m.content
             elif m.role.value == "assistant":
-                contents.append({"role": "model", "parts": [{"text": m.content}]})
+                contents.append(
+                    {"role": "model", "parts": _google_parts_for_message(m)}
+                )
             else:
-                contents.append({"role": "user", "parts": [{"text": m.content}]})
+                contents.append(
+                    {"role": "user", "parts": _google_parts_for_message(m)}
+                )
 
         from google.genai import types as genai_types
 
@@ -1548,9 +1577,19 @@ class CloudEngine(InferenceEngine):
                     parts.append(function_call_part)
                 contents.append({"role": "model", "parts": parts})
             elif message.role.value == "assistant":
-                contents.append({"role": "model", "parts": [{"text": message.content}]})
+                contents.append(
+                    {
+                        "role": "model",
+                        "parts": _google_parts_for_message(message),
+                    }
+                )
             else:
-                contents.append({"role": "user", "parts": [{"text": message.content}]})
+                contents.append(
+                    {
+                        "role": "user",
+                        "parts": _google_parts_for_message(message),
+                    }
+                )
 
         from google.genai import types as genai_types
 

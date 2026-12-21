@@ -12,6 +12,7 @@ from openjarvis.core.types import Message, Role
 from openjarvis.engine._base import EngineConnectionError
 from openjarvis.engine.cloud import (
     CloudEngine,
+    _google_parts_for_message,
     _is_codex_model,
     _is_deepseek_model,
     _is_openai_model,
@@ -19,6 +20,25 @@ from openjarvis.engine.cloud import (
     estimate_cost,
 )
 from tests.engine.conftest import CLOUD_KEY_ENV_VARS
+
+
+def test_google_message_parts_include_image_data_and_mime_type() -> None:
+    message = Message(
+        role=Role.USER,
+        content="Describe this",
+        images=["aW1hZ2UtYnl0ZXM="],
+        metadata={"image_mime_types": ["image/png"]},
+    )
+
+    assert _google_parts_for_message(message) == [
+        {"text": "Describe this"},
+        {
+            "inline_data": {
+                "mime_type": "image/png",
+                "data": b"image-bytes",
+            }
+        },
+    ]
 
 
 class TestEstimateCost:

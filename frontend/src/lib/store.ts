@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   Conversation,
   ChatMessage,
+  ChatAttachment,
   LiveEnergyMetrics,
   LogEntry,
   ModelInfo,
@@ -204,6 +205,7 @@ interface AppState {
     audio?: { url: string },
     researchTraces?: ResearchSearchTrace[],
     researchSources?: ResearchSource[],
+    attachments?: ChatAttachment[],
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
@@ -451,6 +453,7 @@ export const useAppStore = create<AppState>((set, get) => {
       audio?: { url: string },
       researchTraces?: ResearchSearchTrace[],
       researchSources?: ResearchSource[],
+      attachments?: ChatAttachment[],
     ) => {
       const store = loadConversations();
       const conv = store.conversations[conversationId];
@@ -464,6 +467,7 @@ export const useAppStore = create<AppState>((set, get) => {
         if (audio) lastMsg.audio = audio;
         if (researchTraces) lastMsg.researchTraces = researchTraces;
         if (researchSources) lastMsg.researchSources = researchSources;
+        if (attachments) lastMsg.attachments = attachments;
         conv.updatedAt = Date.now();
         saveConversations(store);
         if (get().activeId === conversationId) {

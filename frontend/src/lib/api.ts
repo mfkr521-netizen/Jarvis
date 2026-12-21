@@ -251,6 +251,19 @@ export async function pullModel(modelName: string): Promise<void> {
   }
 }
 
+export async function generateImage(prompt: string): Promise<{ mime_type: string; image: string }> {
+  const res = await apiFetch('/v1/images/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Image generation failed: ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function deleteModel(modelName: string): Promise<void> {
   if (isTauri()) {
     try {

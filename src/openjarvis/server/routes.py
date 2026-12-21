@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import logging
+import os
 import threading
 import uuid
 import weakref
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from openjarvis.core.paths import get_config_dir
@@ -54,9 +58,138 @@ def _to_messages(chat_messages) -> list[Message]:
                 ]
                 or None,
                 tool_call_id=m.tool_call_id,
+                images=m.images,
+                metadata={
+                    "image_mime_types": m.image_mime_types or [],
+                },
             )
         )
     return messages
+
+
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_MAX_EXTRACTED_CHARS = 80_000
+_TEXT_FILE_SUFFIXES = {
+    ".c", ".cfg", ".css", ".csv", ".go", ".h", ".html", ".ini", ".java",
+    ".js", ".json", ".jsx", ".log", ".md", ".py", ".rb", ".rs", ".sh",
+    ".sql", ".toml", ".ts", ".tsx", ".txt", ".xml", ".yaml", ".yml",
+}
+
+
+@router.post("/v1/files/extract")
+async def extract_uploaded_file(file: UploadFile = File(...)):
+    """Extract bounded text from a document for a chat attachment."""
+    data = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(data) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds the 10 MB limit")
+
+    filename = file.filename or "uploaded-file"
+    suffix = Path(filename).suffix.lower()
+    if suffix in _TEXT_FILE_SUFFIXES:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(
+                status_code=415, detail="Text files must use UTF-8 encoding"
+            ) from exc
+    elif suffix == ".pdf":
+        try:
+            import pdfplumber
+
+            with pdfplumber.open(io.BytesIO(data)) as pdf:
+                text = "\n\n".join(page.extract_text() or "" for page in pdf.pages)
+        except Exception as exc:
+            logging.getLogger("openjarvis.server").warning(
+                "Could not extract uploaded PDF text: %s", exc
+            )
+            raise HTTPException(
+                status_code=422, detail="Could not read this PDF"
+            ) from exc
+    elif suffix == ".docx":
+        try:
+            from docx import Document
+
+            document = Document(io.BytesIO(data))
+            text = "\n".join(
+                [paragraph.text for paragraph in document.paragraphs]
+                + [
+                    " | ".join(cell.text for cell in row.cells)
+                    for table in document.tables
+                    for row in table.rows
+                ]
+            )
+        except Exception as exc:
+            logging.getLogger("openjarvis.server").warning(
+                "Could not extract uploaded DOCX text: %s", exc
+            )
+            raise HTTPException(
+                status_code=422, detail="Could not read this DOCX"
+            ) from exc
+    else:
+        raise HTTPException(
+            status_code=415,
+            detail="Supported files: text, CSV, JSON, PDF, and DOCX",
+        )
+
+    return {
+        "name": filename,
+        "text": text[:_MAX_EXTRACTED_CHARS],
+        "truncated": len(text) > _MAX_EXTRACTED_CHARS,
+    }
+
+
+@router.post("/v1/images/generate")
+async def generate_image(request: Request):
+    """Generate an image using the server's configured Gemini API key."""
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from exc
+    prompt = body.get("prompt", "").strip() if isinstance(body, dict) else ""
+    if not prompt:
+        raise HTTPException(status_code=400, detail="'prompt' field is required")
+    if len(prompt) > 4000:
+        raise HTTPException(
+            status_code=413, detail="Prompt exceeds the 4000 character limit"
+        )
+
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="No Gemini API key is configured")
+
+    def _generate() -> bytes:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_images(
+            model="imagen-4.0-fast-generate-001",
+            prompt=prompt,
+            config=types.GenerateImagesConfig(number_of_images=1),
+        )
+        generated = response.generated_images[0].image.image_bytes
+        if not generated:
+            raise RuntimeError("Image provider returned no image")
+        return generated
+
+    try:
+        image_bytes = await asyncio.to_thread(_generate)
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503, detail="Google image generation dependencies are missing"
+        ) from exc
+    except Exception as exc:
+        logging.getLogger("openjarvis.server").warning(
+            "Gemini image generation failed: %s", exc
+        )
+        raise HTTPException(
+            status_code=502, detail=f"Image generation failed: {exc}"
+        ) from exc
+
+    return {
+        "mime_type": "image/png",
+        "image": base64.b64encode(image_bytes).decode("ascii"),
+    }
 
 
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
@@ -238,6 +371,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                             ]
                             or None,
                             tool_call_id=getattr(msg, "tool_call_id", None),
+                            images=msg.images,
+                            image_mime_types=msg.metadata.get(
+                                "image_mime_types", []
+                            ),
                         )
                     )
                 request_body.messages = new_msgs

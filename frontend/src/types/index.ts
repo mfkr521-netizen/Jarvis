@@ -127,6 +127,14 @@ export interface ChatMessage {
   usage?: TokenUsage;
   telemetry?: MessageTelemetry;
   audio?: { url: string };
+  attachments?: ChatAttachment[];
+}
+
+export interface ChatAttachment {
+  name: string;
+  mimeType: string;
+  text?: string;
+  dataUrl?: string;
 }
 
 export interface Conversation {

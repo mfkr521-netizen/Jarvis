@@ -145,6 +145,25 @@ export function MessageBubble({ message, isLive = false }: Props) {
           }}
         >
           {message.content}
+          {message.attachments && message.attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {message.attachments.map((attachment, index) => (
+                <div key={`${attachment.name}-${index}`} className="flex flex-col gap-1">
+                  {attachment.dataUrl ? (
+                    <img
+                      src={attachment.dataUrl}
+                      alt={attachment.name}
+                      className="max-w-56 max-h-48 rounded-lg object-contain"
+                    />
+                  ) : (
+                    <span className="rounded-md px-2 py-1 text-xs" style={{ background: 'var(--color-bg-tertiary)' }}>
+                      {attachment.name}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -172,6 +191,22 @@ export function MessageBubble({ message, isLive = false }: Props) {
 
       {/* Audio player (e.g. morning digest) */}
       {message.audio?.url && <AudioPlayer src={message.audio.url} />}
+
+      {message.attachments?.filter((attachment) => attachment.dataUrl).map((attachment, index) => (
+        <a
+          key={`${attachment.name}-${index}`}
+          href={attachment.dataUrl}
+          download={attachment.name}
+          className="block w-fit mb-3"
+          title="Download generated image"
+        >
+          <img
+            src={attachment.dataUrl}
+            alt={attachment.name}
+            className="max-w-full max-h-[512px] rounded-xl"
+          />
+        </a>
+      ))}
 
       {/* Assistant message */}
       {cleanContent && (

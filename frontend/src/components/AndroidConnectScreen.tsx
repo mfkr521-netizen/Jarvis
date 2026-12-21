@@ -32,8 +32,8 @@ export function AndroidConnectScreen({ onContinueOffline }: AndroidConnectScreen
             <span className="text-3xl font-semibold" style={{ color: '#67e8f9' }}>J</span>
           </div>
           <p className="text-xs tracking-[.35em] font-semibold" style={{ color: '#67e8f9' }}>PERSONAL AI SYSTEM</p>
-          <h1 className="text-3xl font-semibold tracking-wider mt-2">JARVIZ AI</h1>
-          <p className="text-sm mt-3" style={{ color: '#9caab8' }}>Connect to your OpenJarvis server to start chatting.</p>
+          <h1 className="text-3xl font-semibold tracking-wider mt-2">Jarvis</h1>
+          <p className="text-sm mt-3" style={{ color: '#9caab8' }}>Connect to your Jarvis server to start chatting.</p>
         </div>
 
         <form onSubmit={connect} className="space-y-4">
@@ -69,7 +69,7 @@ export function AndroidConnectScreen({ onContinueOffline }: AndroidConnectScreen
         </form>
 
         <p className="text-xs leading-relaxed mt-5" style={{ color: '#81919f' }}>
-          The APK is the Android client. The OpenJarvis AI server must be running on a computer or hosted server reachable from this phone. Use HTTPS for servers exposed to the internet.
+          The APK is the Android client. The Jarvis AI server must be running on a computer or hosted server reachable from this phone. Use HTTPS for servers exposed to the internet.
         </p>
         <button type="button" onClick={onContinueOffline} className="w-full mt-4 py-2 text-sm" style={{ color: '#8da6b8' }}>
           Continue without connecting

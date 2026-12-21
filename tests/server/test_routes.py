@@ -906,7 +906,7 @@ def _identity_config():
     from openjarvis.core.config import JarvisConfig
 
     cfg = JarvisConfig()
-    cfg.agent.default_system_prompt = "You are OpenJarvis."
+    cfg.agent.default_system_prompt = "You are Jarvis."
     cfg.analytics.enabled = False
     return cfg
 
@@ -916,7 +916,7 @@ class TestIdentityPromptInjection:
 
     The desktop UI posts only user/assistant turns to the
     OpenAI-compatible ``/v1/chat/completions`` endpoint, so the engine never
-    saw OpenJarvis's identity system prompt and the model answered from its
+    saw Jarvis's identity system prompt and the model answered from its
     training identity ("I'm Claude", "I am Qwen", ...). The engine-direct
     server handlers must now inject ``agent.default_system_prompt`` whenever
     the client omits a system message — and must NOT inject a second one when
@@ -942,7 +942,7 @@ class TestIdentityPromptInjection:
         assert captured, "engine.stream was never called"
         msgs = captured[-1]
         assert msgs[0].role.value == "system"
-        assert "OpenJarvis" in msgs[0].content
+        assert "You are Jarvis" in msgs[0].content
 
     def test_stream_no_double_injection_when_client_supplies_system(self):
         captured: list = []
@@ -1025,7 +1025,7 @@ class TestIdentityPromptInjection:
         assert engine.generate.called
         msgs = engine.generate.call_args.args[0]
         assert msgs[0].role.value == "system"
-        assert "OpenJarvis" in msgs[0].content
+        assert "You are Jarvis" in msgs[0].content
 
     def test_direct_no_double_injection_when_client_supplies_system(self):
         captured: list = []
@@ -1158,7 +1158,7 @@ class TestIdentityPromptInjection:
             Role.ASSISTANT,
             Role.USER,
         ]
-        assert messages[0].content.count("You are OpenJarvis.") == 1
+        assert messages[0].content.count("You are Jarvis.") == 1
         assert "First instruction." in messages[0].content
         assert "Second instruction." in messages[0].content
         assert [message.content for message in messages[1:]] == [
@@ -1199,7 +1199,7 @@ class TestIdentityPromptInjection:
         messages = engine.generate.call_args.args[0]
         system_messages = [m for m in messages if m.role == Role.SYSTEM]
         assert len(system_messages) == 1
-        assert "OpenJarvis" in system_messages[0].content
+        assert "You are Jarvis" in system_messages[0].content
         assert "favorite color is blue" in system_messages[0].content
 
     def test_direct_never_sends_quarantined_fact_to_engine(self):
@@ -1287,7 +1287,12 @@ class TestIdentityPromptInjection:
                         "content": "result",
                         "tool_call_id": "call_1",
                     },
-                    {"role": "user", "content": "What did it find?"},
+                    {
+                        "role": "user",
+                        "content": "What did it find?",
+                        "images": ["dGVzdC1pbWFnZQ=="],
+                        "image_mime_types": ["image/jpeg"],
+                    },
                 ],
             },
         )
@@ -1301,6 +1306,11 @@ class TestIdentityPromptInjection:
         assert assistant.tool_calls[0].id == "call_1"
         assert assistant.tool_calls[0].name == "lookup"
         assert assistant.tool_calls[0].arguments == '{"query":"jazz"}'
+        latest_user = next(
+            message for message in reversed(messages) if message.role == Role.USER
+        )
+        assert latest_user.images == ["dGVzdC1pbWFnZQ=="]
+        assert latest_user.metadata["image_mime_types"] == ["image/jpeg"]
 
     def test_agent_does_not_rebuild_identity_already_merged_with_memory(self):
         from openjarvis.agents.simple import SimpleAgent
@@ -1346,7 +1356,7 @@ class TestIdentityPromptInjection:
         messages = engine.generate.call_args.args[0]
         system_messages = [m for m in messages if m.role == Role.SYSTEM]
         assert len(system_messages) == 1
-        assert system_messages[0].content.count("You are OpenJarvis.") == 1
+        assert system_messages[0].content.count("You are Jarvis.") == 1
         assert "favorite color is blue" in system_messages[0].content
 
     def test_direct_injects_soul_persona_when_present(self, tmp_path):
@@ -1380,7 +1390,7 @@ class TestIdentityPromptInjection:
         assert resp.status_code == 200
         msgs = engine.generate.call_args.args[0]
         assert msgs[0].role.value == "system"
-        assert "OpenJarvis" in msgs[0].content  # identity blurb still present
+        assert "You are Jarvis" in msgs[0].content  # identity blurb still present
         assert "extreme sarcasm" in msgs[0].content  # persona now injected too
 
     def test_stream_tools_injects_identity_when_absent(self):
@@ -1411,7 +1421,7 @@ class TestIdentityPromptInjection:
         assert captured, "engine.stream_full was never called"
         msgs = captured[-1]
         assert msgs[0].role.value == "system"
-        assert "OpenJarvis" in msgs[0].content
+        assert "You are Jarvis" in msgs[0].content
 
     def test_stream_tools_normalizes_mid_history_system_messages(self):
         captured: list = []
@@ -1469,13 +1479,13 @@ class TestIdentityPromptInjection:
         result = _ensure_identity_prompt(messages, _identity_config())
         system_msgs = [m for m in result if m.role == Role.SYSTEM]
         assert len(system_msgs) == 1
-        assert "OpenJarvis" in system_msgs[0].content
+        assert "You are Jarvis" in system_msgs[0].content
         assert system_msgs[0].metadata["memory_context"] is True
         assert system_msgs[0].metadata["openjarvis_identity_prompt"] is True
 
         normalized_again = _ensure_identity_prompt(result, _identity_config())
         assert len([m for m in normalized_again if m.role == Role.SYSTEM]) == 1
-        assert normalized_again[0].content.count("You are OpenJarvis.") == 1
+        assert normalized_again[0].content.count("You are Jarvis.") == 1
 
     def test_normalization_preserves_first_metadata_and_non_system_order(self):
         from openjarvis.core.types import Message, Role
@@ -1523,6 +1533,41 @@ class TestIdentityPromptInjection:
 # ---------------------------------------------------------------------------
 # Models endpoint tests
 # ---------------------------------------------------------------------------
+
+
+class TestChatAttachments:
+    def test_extracts_text_attachment(self, client):
+        response = client.post(
+            "/v1/files/extract",
+            files={"file": ("notes.txt", b"Remember this note", "text/plain")},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["name"] == "notes.txt"
+        assert response.json()["text"] == "Remember this note"
+
+    def test_rejects_unsupported_attachment(self, client):
+        response = client.post(
+            "/v1/files/extract",
+            files={
+                "file": (
+                    "program.exe",
+                    b"not a document",
+                    "application/octet-stream",
+                )
+            },
+        )
+
+        assert response.status_code == 415
+
+    def test_image_generation_requires_a_gemini_key(self, client, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+        response = client.post("/v1/images/generate", json={"prompt": "A sunrise"})
+
+        assert response.status_code == 503
+        assert response.json()["detail"] == "No Gemini API key is configured"
 
 
 class TestModelsEndpoint:

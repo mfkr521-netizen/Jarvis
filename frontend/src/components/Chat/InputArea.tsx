@@ -1,9 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Paperclip, Search, ImagePlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
-import { fetchSavings } from '../../lib/api';
+import { apiFetch, fetchSavings, generateImage } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
@@ -15,12 +15,85 @@ import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
   ChatMessage,
+  ChatAttachment,
   MessageTelemetry,
   ResearchSearchTrace,
   ResearchSource,
   TokenUsage,
   ToolCallInfo,
 } from '../../types';
+
+const MAX_CHAT_ATTACHMENTS = 3;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const MAX_COMPRESSED_IMAGE_CHARS = 1_000_000;
+
+async function prepareAttachment(file: File): Promise<ChatAttachment> {
+  if (file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      throw new Error(`${file.name}: use a JPG, PNG, or WebP image`);
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new Error(`${file.name}: image exceeds the 20 MB limit`);
+    }
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not process this image');
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+    if (dataUrl.length > MAX_COMPRESSED_IMAGE_CHARS) {
+      throw new Error(`${file.name}: compressed image exceeds the 750 KB limit`);
+    }
+    return { name: file.name, mimeType: 'image/jpeg', dataUrl };
+  }
+
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    throw new Error(`${file.name}: file exceeds the 10 MB limit`);
+  }
+  const form = new FormData();
+  form.append('file', file);
+  const response = await apiFetch('/v1/files/extract', {
+    method: 'POST',
+    body: form,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail || `Could not read ${file.name}`);
+  }
+  const extracted = await response.json();
+  return {
+    name: extracted.name,
+    mimeType: file.type || 'application/octet-stream',
+    text: extracted.text,
+  };
+}
+
+async function compressGeneratedImage(dataUrl: string): Promise<ChatAttachment> {
+  const blob = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not process the generated image');
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const compressed = canvas.toDataURL('image/jpeg', 0.75);
+  if (compressed.length > MAX_COMPRESSED_IMAGE_CHARS) {
+    throw new Error('Generated image exceeds the 750 KB storage limit');
+  }
+  return {
+    name: 'generated-image.jpg',
+    mimeType: 'image/jpeg',
+    dataUrl: compressed,
+  };
+}
 
 // While Deep Research is toggled on, poll connected sources for sync
 // progress so we can surface "Searching over N items — sync in progress"
@@ -82,7 +155,11 @@ function useResearchCorpusSync(enabled: boolean): {
 
 export function InputArea() {
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [imageMode, setImageMode] = useState(false);
+  const [isPreparingAttachments, setIsPreparingAttachments] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -173,14 +250,27 @@ export function InputArea() {
   }, [resetStream]);
 
   const sendMessage = useCallback(async () => {
-    const content = input.trim();
-    if (!content || streamState.isStreaming) return;
+    const text = input.trim();
+    if ((!text && attachments.length === 0) || streamState.isStreaming) return;
+    if (imageMode && !text) {
+      toast.error('Describe the image you want to create');
+      return;
+    }
     if (!selectedModel) {
       toast.error('Pick a model first (⌘K)');
       return;
     }
+    const content = text || (
+      attachments.some((attachment) => attachment.dataUrl)
+        ? 'Please describe the attached image.'
+        : 'Please analyze the attached file.'
+    );
+    const messageAttachments = attachments;
+    const researchRequest = deepResearch && messageAttachments.length === 0 && !imageMode;
 
     setInput('');
+    setAttachments([]);
+    setImageMode(false);
 
     let convId = activeId;
     if (!convId) {
@@ -192,22 +282,36 @@ export function InputArea() {
       role: 'user',
       content,
       timestamp: Date.now(),
+      attachments: messageAttachments.length ? messageAttachments : undefined,
     };
     addMessage(convId, userMsg);
 
     // Build API messages before adding assistant placeholder
     const currentMessages = useAppStore.getState().messages;
-    const apiMessages = currentMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const apiMessages = currentMessages.map((m) => {
+      const fileText = m.attachments
+        ?.filter((attachment) => attachment.text)
+        .map((attachment) => `[Attached file: ${attachment.name}]\n${attachment.text}`)
+        .join('\n\n');
+      const images = m.attachments?.filter((attachment) => attachment.dataUrl) ?? [];
+      return {
+        role: m.role,
+        content: [m.content, fileText].filter(Boolean).join('\n\n'),
+        ...(images.length
+          ? {
+              images: images.map((attachment) => attachment.dataUrl!.split(',')[1]),
+              image_mime_types: images.map((attachment) => attachment.mimeType),
+            }
+          : {}),
+      };
+    });
 
     const assistantMsg: ChatMessage = {
       id: generateId(),
       role: 'assistant',
       content: '',
       timestamp: Date.now(),
-      isResearch: deepResearch || undefined,
+      isResearch: researchRequest || undefined,
     };
     addMessage(convId, assistantMsg);
 
@@ -237,7 +341,7 @@ export function InputArea() {
     setStreamState({
       conversationId: convId,
       isStreaming: true,
-      phase: deepResearch ? 'Researching...' : 'Generating...',
+      phase: imageMode ? 'Creating image...' : researchRequest ? 'Researching...' : 'Generating...',
       elapsedMs: 0,
       activeToolCalls: [],
       content: '',
@@ -246,13 +350,32 @@ export function InputArea() {
       timestamp: Date.now(),
       level: 'info',
       category: 'chat',
-      message: deepResearch
+      message: imageMode
+        ? `Image request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
+        : researchRequest
         ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
         : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${selectedModel}`,
     });
 
     try {
-      if (deepResearch) {
+      if (imageMode) {
+        const generated = await generateImage(content);
+        const generatedAttachment = await compressGeneratedImage(
+          `data:${generated.mime_type};base64,${generated.image}`,
+        );
+        accumulatedContent = 'Image generated.';
+        updateLastAssistant(
+          convId,
+          accumulatedContent,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          [generatedAttachment],
+        );
+      } else if (researchRequest) {
         for await (const ev of streamResearch(
           content,
           selectedModel,
@@ -525,7 +648,7 @@ export function InputArea() {
       // `done` event's usage payload — re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
-      if (!deepResearch) {
+      if (!researchRequest) {
         fetchSavings()
           .then((data) => useAppStore.getState().setSavings(data))
           .catch(() => {});
@@ -533,6 +656,8 @@ export function InputArea() {
     }
   }, [
     input,
+    attachments,
+    imageMode,
     activeId,
     selectedModel,
     streamState.isStreaming,
@@ -553,14 +678,42 @@ export function InputArea() {
     }
   };
 
+  const handleFilesSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const inputElement = event.currentTarget;
+    const selected = Array.from(inputElement.files ?? []);
+    if (selected.length > 0 && deepResearch) setDeepResearch(false);
+    const remaining = MAX_CHAT_ATTACHMENTS - attachments.length;
+    if (selected.length > remaining) {
+      toast.error(`You can attach up to ${MAX_CHAT_ATTACHMENTS} files per message`);
+    }
+    const ready: ChatAttachment[] = [];
+    setIsPreparingAttachments(true);
+    try {
+      for (const file of selected.slice(0, remaining)) {
+        try {
+          ready.push(await prepareAttachment(file));
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : `Could not read ${file.name}`);
+        }
+      }
+    } finally {
+      setIsPreparingAttachments(false);
+    }
+    setAttachments((current) => [...current, ...ready].slice(0, MAX_CHAT_ATTACHMENTS));
+    inputElement.value = '';
+  };
+
   return (
     <div className="px-4 pb-4 pt-2" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setDeepResearch(!deepResearch)}
-            disabled={streamState.isStreaming}
+            onClick={() => {
+              setDeepResearch(!deepResearch);
+              if (!deepResearch) setImageMode(false);
+            }}
+            disabled={streamState.isStreaming || imageMode || attachments.length > 0}
             aria-pressed={deepResearch}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
             style={{
@@ -572,6 +725,31 @@ export function InputArea() {
           >
             <Search size={12} />
             Deep Research
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImageMode(!imageMode);
+              if (!imageMode) {
+                setDeepResearch(false);
+                if (attachments.length) {
+                  setAttachments([]);
+                  toast.info('Image generation uses a text prompt; attachments were removed.');
+                }
+              }
+            }}
+            disabled={streamState.isStreaming}
+            aria-pressed={imageMode}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
+            style={{
+              background: imageMode ? 'var(--color-accent-subtle)' : 'transparent',
+              border: `1px solid ${imageMode ? 'var(--color-accent)' : 'var(--color-border)'}`,
+              color: imageMode ? 'var(--color-accent)' : 'var(--color-text-tertiary)',
+            }}
+            title={imageMode ? 'Image creation: on' : 'Create an image'}
+          >
+            <ImagePlus size={12} />
+            Create image
           </button>
         </div>
         {deepResearch && corpusSync.syncing && corpusSync.itemsSynced > 0 && (
@@ -587,6 +765,31 @@ export function InputArea() {
           </div>
         )}
       </div>
+      {attachments.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-2">
+          {attachments.map((attachment, index) => (
+            <div
+              key={`${attachment.name}-${index}`}
+              className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs"
+              style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}
+            >
+              {attachment.dataUrl && (
+                <img src={attachment.dataUrl} alt="" className="w-8 h-8 object-cover rounded" />
+              )}
+              <span className="max-w-40 truncate">{attachment.name}</span>
+              <button
+                type="button"
+                onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}
+                className="cursor-pointer"
+                title={`Remove ${attachment.name}`}
+                aria-label={`Remove ${attachment.name}`}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div
         className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
         style={{
@@ -595,12 +798,30 @@ export function InputArea() {
           boxShadow: 'var(--shadow-sm)',
         }}
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,.txt,.md,.csv,.json,.pdf,.docx"
+          className="hidden"
+          onChange={handleFilesSelected}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={streamState.isStreaming || modelLoading || imageMode || isPreparingAttachments || attachments.length >= MAX_CHAT_ATTACHMENTS}
+          className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30"
+          title="Attach images or documents"
+          aria-label="Attach images or documents"
+        >
+          <Paperclip size={16} />
+        </button>
         <textarea
           ref={textareaRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Message OpenJarvis...' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? (imageMode ? 'Describe the image to create...' : 'Message Jarvis...') : 'Pick a model first (⌘K)...'}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
@@ -625,12 +846,12 @@ export function InputArea() {
             />
             <button
               onClick={sendMessage}
-              disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
+              disabled={streamState.isStreaming || isPreparingAttachments || (!input.trim() && attachments.length === 0) || modelLoading || !selectedModel}
               title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
               style={{
-                background: input.trim() ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
-                color: input.trim() ? 'white' : 'var(--color-text-tertiary)',
+                background: input.trim() || attachments.length ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
+                color: input.trim() || attachments.length ? 'white' : 'var(--color-text-tertiary)',
               }}
             >
               <Send size={16} />
