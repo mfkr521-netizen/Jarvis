@@ -23,7 +23,7 @@ except ImportError:
 
 _STT_MODEL = "gemini-3.5-flash-lite"
 _TTS_MODEL = "gemini-2.5-flash-preview-tts"
-_DEFAULT_VOICE = "Kore"
+_DEFAULT_VOICE = "Charon"
 _AUDIO_MIME_TYPES = {
     "aac": "audio/aac",
     "aiff": "audio/aiff",

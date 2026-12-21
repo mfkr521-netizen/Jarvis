@@ -8,6 +8,7 @@ httpx directly so no cloud SDK packages are required.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import AsyncIterator
 from typing import Any, Sequence
@@ -27,6 +28,8 @@ _CLOUD_ENV_FILE = get_config_dir() / "cloud-keys.env"
 _OPENAI_PREFIXES = ("gpt-", "o1-", "o3-", "o4-", "chatgpt-")
 _ANTHROPIC_PREFIXES = ("claude-",)
 _GOOGLE_PREFIXES = ("gemini-",)
+_GOOGLE_FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3-flash")
+_GOOGLE_RETRYABLE_STATUS_CODES = frozenset({404, 429, 500, 502, 503, 504})
 _MINIMAX_PREFIXES = ("MiniMax-",)
 # Atlas Cloud IDs are already "vendor/model", so they must be recognised by
 # their routing prefix before the generic '"/" means OpenRouter' fallback
@@ -40,6 +43,8 @@ _LOCAL_HF_ORGS = (
     "unsloth/",
     "lmstudio-community/",
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _load_keys() -> dict[str, str]:
@@ -280,31 +285,58 @@ async def _stream_google(
         },
     }
 
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
-    )
-
+    models = tuple(dict.fromkeys((model, *_GOOGLE_FALLBACK_MODELS)))
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream("POST", url, json=payload) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data: "):
-                    continue
-                data = line[6:].strip()
-                try:
-                    chunk = json.loads(data)
-                    parts = (
-                        chunk.get("candidates", [{}])[0]
-                        .get("content", {})
-                        .get("parts", [])
-                    )
-                    for part in parts:
-                        text = part.get("text", "")
-                        if text:
-                            yield text
-                except Exception:
-                    pass
+        for index, candidate in enumerate(models):
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{candidate}:streamGenerateContent?alt=sse"
+            )
+            try:
+                async with client.stream(
+                    "POST",
+                    url,
+                    json=payload,
+                    headers={"x-goog-api-key": api_key},
+                ) as resp:
+                    if resp.status_code >= 400:
+                        if (
+                            resp.status_code in _GOOGLE_RETRYABLE_STATUS_CODES
+                            and index + 1 < len(models)
+                        ):
+                            logger.warning(
+                                "Gemini model %s returned HTTP %s; trying %s",
+                                candidate,
+                                resp.status_code,
+                                models[index + 1],
+                            )
+                            continue
+                        raise RuntimeError(
+                            f"Google Gemini request failed (HTTP {resp.status_code})"
+                        )
+
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
+                        data = line[6:].strip()
+                        try:
+                            chunk = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        parts = (
+                            chunk.get("candidates", [{}])[0]
+                            .get("content", {})
+                            .get("parts", [])
+                        )
+                        for part in parts:
+                            text = part.get("text", "")
+                            if text:
+                                yield text
+                    return
+            except httpx.RequestError as exc:
+                raise RuntimeError(
+                    f"Google Gemini request failed ({type(exc).__name__})"
+                ) from None
 
 
 # ---------------------------------------------------------------------------

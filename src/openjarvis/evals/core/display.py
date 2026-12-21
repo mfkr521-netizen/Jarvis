@@ -15,19 +15,19 @@ if TYPE_CHECKING:
     from openjarvis.evals.core.types import MetricStats, RunSummary
 
 OPENJARVIS_BANNER = r"""
-  ___                       _                  _
- / _ \ _ __   ___ _ __     | | __ _ _ ____   _(_)___
-| | | | '_ \ / _ \ '_ \ _  | |/ _` | '__\ \ / / / __|
-| |_| | |_) |  __/ | | | |_| | (_| | |   \ V /| \__ \
- \___/| .__/ \___|_| |_|\___/ \__,_|_|    \_/ |_|___/
-      |_|
+     _   ___   ____  __     __   _____   ____
+    | | / _ \ |  _ \ \ \   / /  |_   _| / ___|
+    | |/ /_\ \| |_) | \ \ / /    | |   \___ \
+ _  | | |  _  |  _ <   \ V /     | |    ___) |
+| |_| | | | | | |_) |   \_/     _| |_  |____/
+ \___/  \_| |_/|____/           |_____|
 """
 
 VERSION = "v1.8"
 
 
 def print_banner(console: Console) -> None:
-    """Print the OpenJarvis ASCII banner inside a styled panel."""
+    """Print the JARVIS ASCII banner inside a styled panel."""
     panel = Panel(
         OPENJARVIS_BANNER.rstrip(),
         border_style="cyan",

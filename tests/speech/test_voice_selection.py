@@ -52,7 +52,7 @@ def test_kokoro_voice_never_leaks_to_other_backends(other):
 
 def test_gemini_fallback_uses_its_prebuilt_voice():
     voice_id, _ = _session().voice_for_backend(_Backend("google_tts"))
-    assert voice_id == "Kore"
+    assert voice_id == "Charon"
 
 
 def test_openai_fallback_gets_a_voice_openai_accepts():

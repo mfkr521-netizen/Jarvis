@@ -79,6 +79,112 @@ async def test_stream_cloud_normalizes_openrouter_model_before_forwarding(
     assert captured["model"] == expected_forwarded_model
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [404, 429, 503])
+async def test_google_stream_falls_back_when_model_is_unavailable(
+    monkeypatch, status_code
+):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    requested: list[tuple[str, dict[str, str]]] = []
+
+    class Response:
+        def __init__(self, status):
+            self.status_code = status
+
+        async def aiter_lines(self):
+            yield 'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}'
+
+    class StreamContext:
+        def __init__(self, response):
+            self.response = response
+
+        async def __aenter__(self):
+            return self.response
+
+        async def __aexit__(self, *_):
+            return None
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        def stream(self, method, url, *, json, headers):
+            requested.append((url, headers))
+            response_status = status_code if len(requested) == 1 else 200
+            return StreamContext(Response(response_status))
+
+    monkeypatch.setattr(
+        cloud_router.httpx, "AsyncClient", lambda **_: Client()
+    )
+
+    tokens = [
+        token
+        async for token in cloud_router._stream_google(
+            "gemini-unavailable",
+            [Message(role="user", content="hi")],
+            0.7,
+            128,
+        )
+    ]
+
+    assert tokens == ["ok"]
+    assert len(requested) == 2
+    assert "gemini-2.5-flash:" in requested[1][0]
+    assert "test-key" not in requested[0][0]
+    assert requested[0][1] == {"x-goog-api-key": "test-key"}
+
+
+@pytest.mark.asyncio
+async def test_google_stream_does_not_fallback_for_bad_requests(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    requested = []
+
+    class Response:
+        status_code = 400
+
+        async def aiter_lines(self):
+            if False:
+                yield ""
+
+    class StreamContext:
+        async def __aenter__(self):
+            return Response()
+
+        async def __aexit__(self, *_):
+            return None
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        def stream(self, method, url, **kwargs):
+            requested.append(url)
+            return StreamContext()
+
+    monkeypatch.setattr(
+        cloud_router.httpx, "AsyncClient", lambda **_: Client()
+    )
+
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        _ = [
+            token
+            async for token in cloud_router._stream_google(
+                "gemini-invalid-request",
+                [Message(role="user", content="hi")],
+                0.7,
+                128,
+            )
+        ]
+
+    assert len(requested) == 1
+
+
 def test_load_keys_strips_enclosing_quotes(tmp_path, monkeypatch):
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_text(

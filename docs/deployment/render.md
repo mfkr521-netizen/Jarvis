@@ -31,6 +31,8 @@ The configured `GEMINI_API_KEY` is also used for automatic cloud speech
 recognition and voice output when local speech backends are unavailable. These
 speech requests use Gemini API quota and billing. Chat model selection is
 independent, so you can keep using Gemini for chat while speech is enabled.
+When the local voice backend is unavailable, spoken replies use Gemini's
+`Charon` voice by default; no additional speech API key is required.
 
 ## Storage and free-instance limits
 

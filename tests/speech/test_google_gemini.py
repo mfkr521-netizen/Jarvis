@@ -119,6 +119,38 @@ def test_gemini_tts_rejects_non_wav_output(monkeypatch):
     assert not client.calls
 
 
+def test_gemini_tts_defaults_to_male_charon_voice(monkeypatch):
+    client = _install_fake_sdk(
+        monkeypatch,
+        SimpleNamespace(
+            candidates=[
+                SimpleNamespace(
+                    content=SimpleNamespace(
+                        parts=[
+                            SimpleNamespace(
+                                inline_data=SimpleNamespace(
+                                    data=b"\x00\x00" * 20,
+                                    mime_type="audio/L16;rate=24000",
+                                )
+                            )
+                        ]
+                    )
+                )
+            ]
+        ),
+    )
+    backend = google_gemini.GeminiTTSBackend(api_key="test-key")
+
+    result = backend.synthesize("Привет", output_format="wav")
+
+    assert result.voice_id == "Charon"
+    assert (
+        client.calls[0]["config"]
+        .speech_config.voice_config.prebuilt_voice_config.voice_name
+        == "Charon"
+    )
+
+
 def test_gemini_backend_is_unavailable_without_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
