@@ -20,7 +20,7 @@ export function Layout() {
 
   useEffect(() => {
     if (isTauri()) return;
-    fetch('/api/auth/session', { credentials: 'same-origin' })
+    fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((session: { enabled?: boolean; authenticated?: boolean } | null) => {
         setGoogleAuthEnabled(Boolean(session?.enabled));

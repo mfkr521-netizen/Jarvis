@@ -59,6 +59,7 @@ async function bootstrap(): Promise<void> {
     try {
       const response = await fetch('/api/auth/session', {
         credentials: 'same-origin',
+        cache: 'no-store',
       });
       if (response.status === 404) {
         setActiveAccount(null);
@@ -83,12 +84,7 @@ async function bootstrap(): Promise<void> {
         setActiveAccount(null);
       }
     } catch (error) {
-      renderLogin(
-        error instanceof Error ? error.message : 'Could not verify your session.',
-        false,
-        () => { void bootstrap(); },
-      );
-      return;
+      setActiveAccount(null);
     }
   } else {
     setActiveAccount(null);
