@@ -48,9 +48,13 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     name: 'Google',
     envKey: 'GEMINI_API_KEY',
     models: [
-      { id: 'gemini-3.8-flash', desc: 'Gemini 3.8 Flash — fast' },
+      { id: 'gemini-2.5-flash', desc: 'Gemini 2.5 Flash — fast' },
+      { id: 'gemini-2.5-pro', desc: 'Gemini 2.5 Pro — advanced reasoning' },
+      { id: 'gemini-3-flash', desc: 'Gemini 3 Flash' },
+      { id: 'gemini-3-pro', desc: 'Gemini 3 Pro — advanced reasoning' },
       { id: 'gemini-3.1-pro-preview', desc: 'Gemini 3.1 Pro Preview — reasoning' },
-      { id: 'gemini-3.1-flash-lite', desc: 'Gemini 3.1 Flash Lite — lightweight' },
+      { id: 'gemini-3.1-flash-lite-preview', desc: 'Gemini 3.1 Flash Lite Preview' },
+      { id: 'gemini-3-flash-preview', desc: 'Gemini 3 Flash Preview' },
     ],
   },
   {
@@ -467,13 +471,17 @@ export function CommandPalette() {
               <div className="text-[11px] mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
                 {desktopKeyStorage
                   ? 'Add your API keys to use cloud models. Keys are stored in secure desktop storage.'
-                  : 'Configure cloud provider keys in the server environment to use cloud models.'}
+                  : 'Choose a cloud model enabled by this server. Provider keys are configured in the server environment.'}
               </div>
 
               {CLOUD_PROVIDERS.map((provider) => {
                 const key = apiKeys[provider.envKey] || '';
                 const hasSavedKey = !!cloudKeyStatus[provider.envKey];
-                const hasKey = hasSavedKey || !!key.trim();
+                const hasServerKey = !desktopKeyStorage
+                  && provider.envKey === 'GEMINI_API_KEY'
+                  && serverInfo?.engine.toLowerCase() === 'cloud'
+                  && serverInfo.model.startsWith('gemini-');
+                const hasKey = hasSavedKey || hasServerKey || !!key.trim();
                 const isVisible = showKeys[provider.envKey];
                 const isSaving = savingKey === provider.envKey;
 
