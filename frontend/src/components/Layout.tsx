@@ -9,6 +9,7 @@ import { checkApiAuthorization, checkHealth, isTauri } from '../lib/api';
 
 export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
   const apiUrl = useAppStore((s) => s.settings.apiUrl);
   const apiKey = useAppStore((s) => s.settings.apiKey);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
@@ -107,8 +108,9 @@ export function Layout() {
         <button
           type="button"
           onClick={() => window.location.assign('/api/auth/google/start')}
-          className="fixed right-4 top-4 z-[60] flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium cursor-pointer shadow-md"
+          className="fixed top-4 z-[60] flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium cursor-pointer shadow-md transition-[right] duration-200"
           style={{
+            right: systemPanelOpen ? 296 : 16,
             background: 'var(--color-bg-secondary)',
             border: '1px solid var(--color-border)',
             color: 'var(--color-text)',
