@@ -29,8 +29,21 @@ services:
       - key: OPENJARVIS_API_KEY
         generateValue: true
 
+      # Google sign-in needs credentials from a Google OAuth Web application.
+      # Set GOOGLE_REDIRECT_URI to
+      # https://<this-service>.onrender.com/api/auth/google/callback and add
+      # the same URL to the OAuth client's Authorized redirect URIs.
+      - key: JARVIS_MULTIUSER_ENABLED
+        value: "true"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+
       # Required at initial Blueprint creation. Render's `sync: false` fields
-      # are operator-supplied secrets; this Blueprint requires Gemini only.
+      # are operator-supplied credentials.
       - key: GEMINI_API_KEY
         sync: false
 

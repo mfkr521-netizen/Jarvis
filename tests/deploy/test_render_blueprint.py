@@ -70,10 +70,28 @@ def test_render_contract_requires_one_supported_cloud_provider() -> None:
     ).strip() == "3.12.16"
     assert service["healthCheckPath"] == "/health"
     assert env["GEMINI_API_KEY"] == {"key": "GEMINI_API_KEY", "sync": False}
-    # Every sync:false entry is mandatory during initial Blueprint creation.
+    assert env["JARVIS_MULTIUSER_ENABLED"] == {
+        "key": "JARVIS_MULTIUSER_ENABLED",
+        "value": "true",
+    }
+    assert env["GOOGLE_CLIENT_ID"] == {"key": "GOOGLE_CLIENT_ID", "sync": False}
+    assert env["GOOGLE_CLIENT_SECRET"] == {
+        "key": "GOOGLE_CLIENT_SECRET",
+        "sync": False,
+    }
+    assert env["GOOGLE_REDIRECT_URI"] == {
+        "key": "GOOGLE_REDIRECT_URI",
+        "sync": False,
+    }
+    # Every sync:false entry is operator-supplied during Blueprint setup.
     assert [
         item["key"] for item in service["envVars"] if item.get("sync") is False
-    ] == ["GEMINI_API_KEY"]
+    ] == [
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "GOOGLE_REDIRECT_URI",
+        "GEMINI_API_KEY",
+    ]
 
 
 def test_render_free_tier_ephemeral_storage_is_explicitly_documented() -> None:

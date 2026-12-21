@@ -46,6 +46,11 @@ variables are set:
 | `GOOGLE_CLIENT_SECRET` | OAuth 2.0 client secret |
 | `GOOGLE_REDIRECT_URI` | `https://<your-service>.onrender.com/api/auth/google/callback` |
 
+The Render Blueprint now enables multi-user auth and asks for these three
+Google OAuth values when setting up or syncing the Blueprint. For an existing
+service, add or fill them under **Render Dashboard → your service → Environment**
+if Render does not prompt during Blueprint sync.
+
 In Google Cloud Console, create a **Web application** OAuth client and add the
 same redirect URI under **Authorized redirect URIs**. Configure the consent
 screen for external users and publish it if accounts beyond your test-user
