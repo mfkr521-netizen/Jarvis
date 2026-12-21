@@ -91,6 +91,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const models = useAppStore((s) => s.models);
+  const serverInfo = useAppStore((s) => s.serverInfo);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const setModels = useAppStore((s) => s.setModels);
@@ -98,6 +99,7 @@ export function CommandPalette() {
 
   const installedIds = new Set(models.map((m) => m.id));
   const desktopKeyStorage = isTauri();
+  const canPullModels = desktopKeyStorage || serverInfo?.engine.toLowerCase() === 'ollama';
 
   const refreshCloudKeyStatus = useCallback(async () => {
     if (!desktopKeyStorage) {
@@ -264,6 +266,8 @@ export function CommandPalette() {
     catalogue: 'Download',
     cloud: 'Cloud Models',
   };
+  const visibleTabs = (['installed', 'catalogue', 'cloud'] as Tab[])
+    .filter((t) => t !== 'catalogue' || canPullModels);
 
   return (
     <div
@@ -283,7 +287,7 @@ export function CommandPalette() {
       >
         {/* Tabs */}
         <div className="flex" style={{ borderBottom: '1px solid var(--color-border)' }}>
-          {(['installed', 'catalogue', 'cloud'] as Tab[]).map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -340,6 +344,11 @@ export function CommandPalette() {
         {tab === 'cloud' && cloudKeyError && (
           <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
             {cloudKeyError}
+          </div>
+        )}
+        {tab === 'installed' && !canPullModels && (
+          <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-text-tertiary)', background: 'var(--color-bg-secondary)' }}>
+            This server uses a cloud engine; Ollama model downloads are unavailable.
           </div>
         )}
 
