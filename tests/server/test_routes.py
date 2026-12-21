@@ -1656,8 +1656,8 @@ class TestModelsEndpoint:
         assert "Hello" in resp.text
         assert '"engine": "litellm"' in resp.text
 
-    def test_configured_nim_model_is_listed(self):
-        """Regression for #1226: NIM models (org/model) must reach the Web UI."""
+    def test_configured_nim_model_is_not_listed(self):
+        """NIM models are excluded from the web chat picker."""
         model = "meta/llama-3.1-70b-instruct"
         engine = _make_engine(models=[model])
         engine.engine_id = "nim"
@@ -1677,12 +1677,11 @@ class TestModelsEndpoint:
             resp = client.get("/v1/models")
 
         assert resp.status_code == 200
-        assert [item["id"] for item in resp.json()["data"]] == [model]
-        assert resp.json()["data"][0]["owned_by"] == "nim"
+        assert resp.json()["data"] == []
 
     @pytest.mark.parametrize("multi", [False, True])
-    def test_nim_provider_model_streams_through_active_engine(self, multi):
-        """A NIM ``org/model`` ID must not bypass its engine to OpenRouter."""
+    def test_nim_provider_model_is_rejected(self, multi):
+        """Stale NIM selections must not send chat requests to NVIDIA."""
         model = "meta/llama-3.1-70b-instruct"
         engine = _make_engine(models=[model])
         engine.engine_id = "nim"
@@ -1698,27 +1697,18 @@ class TestModelsEndpoint:
             config=_test_config(),
         )
 
-        async def direct_cloud_tokens():
-            yield "wrong backend"
+        client = TestClient(app)
+        resp = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
 
-        with patch(
-            "openjarvis.server.cloud_router.stream_cloud",
-            return_value=direct_cloud_tokens(),
-        ) as stream_cloud:
-            client = TestClient(app)
-            resp = client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": model,
-                    "messages": [{"role": "user", "content": "hello"}],
-                    "stream": True,
-                },
-            )
-
-        assert resp.status_code == 200
-        stream_cloud.assert_not_called()
-        assert "Hello" in resp.text
-        assert '"engine": "nim"' in resp.text
+        assert resp.status_code == 400
+        assert "NVIDIA NIM models are disabled" in resp.json()["detail"]
 
     @pytest.mark.parametrize("multi", [False, True])
     def test_nim_does_not_capture_unrelated_cloud_models(self, multi):

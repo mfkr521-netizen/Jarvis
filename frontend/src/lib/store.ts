@@ -492,21 +492,31 @@ export const useAppStore = create<AppState>((set, get) => {
         // same list as chat models. Auto-picking models[0] selected the
         // embedder and every chat failed with HTTP 400 "does not support
         // chat". Prefer a real chat model for selection / fallback.
-        const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));
+        const availableModels = models.filter(
+          (m) =>
+            m.owned_by !== 'nim' &&
+            !m.id.startsWith('nvidia/'),
+        );
+        const chatModels = availableModels.filter((m) => !isEmbedOnlyModel(m.id));
         const preferred =
           chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL)?.id ||
           (state.settings.defaultModel &&
             chatModels.some((m) => m.id === state.settings.defaultModel) &&
             state.settings.defaultModel) ||
           chatModels[0]?.id ||
-          models.find((m) => !isEmbedOnlyModel(m.id))?.id ||
+          availableModels.find(
+            (m) =>
+              !isEmbedOnlyModel(m.id) &&
+              m.owned_by !== 'nim' &&
+              !m.id.startsWith('nvidia/'),
+          )?.id ||
           '';
 
         const currentIsBad =
           !!state.selectedModel && isEmbedOnlyModel(state.selectedModel);
         const currentMissing =
           !!state.selectedModel &&
-          !models.some((m) => m.id === state.selectedModel);
+          !chatModels.some((m) => m.id === state.selectedModel);
         const staleNvidiaSelection =
           !!state.selectedModel &&
           (state.selectedModel.startsWith('nvidia/') ||
@@ -521,11 +531,11 @@ export const useAppStore = create<AppState>((set, get) => {
           // Prefer a real chat model. If none exist, clear a bad/missing
           // selection rather than keeping an embed-only id that 400s on chat.
           return {
-            models,
+            models: availableModels,
             selectedModel: preferred,
           };
         }
-        return { models };
+        return { models: availableModels };
       }),
     setModelsLoading: (loading: boolean) => set({ modelsLoading: loading }),
     setSelectedModel: (model: string) => set({ selectedModel: model }),

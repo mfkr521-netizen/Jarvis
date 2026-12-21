@@ -14,11 +14,11 @@ class MemoryStorage {
   }
 }
 
-const model = (id: string): ModelInfo => ({
+const model = (id: string, owned_by = 'openjarvis'): ModelInfo => ({
   id,
   object: 'model',
   created: 0,
-  owned_by: 'openjarvis',
+  owned_by,
 });
 
 beforeEach(() => {
@@ -72,10 +72,24 @@ describe('setModels', () => {
 
     useAppStore.getState().setSelectedModel('nvidia/nemotron');
     useAppStore.getState().setModels([
-      model('nvidia/nemotron'),
+      model('nvidia/nemotron', 'nim'),
       model('gemini-2.5-flash'),
     ]);
 
+    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+  });
+
+  it('does not expose NVIDIA NIM models as selectable chat models', async () => {
+    const { useAppStore } = await import('./store');
+
+    useAppStore.getState().setModels([
+      model('meta/llama-3.1-70b', 'nim'),
+      model('gemini-2.5-flash'),
+    ]);
+
+    expect(useAppStore.getState().models.map((m) => m.id)).toEqual([
+      'gemini-2.5-flash',
+    ]);
     expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
   });
 
