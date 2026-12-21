@@ -4,7 +4,7 @@ The repository's `render.yaml` is a Render Blueprint for the OpenJarvis API
 server using Render's native Python runtime. Its build script installs the
 pinned Node.js and Rust toolchains, builds the frontend and Rust extension, and
 installs the Python server dependencies. The service binds to Render's default
-web-service port (`10000`) and uses Google's `gemini-2.5-flash` through the
+web-service port (`10000`) and uses Google's `gemini-3.5-flash-lite` through the
 cloud engine.
 
 ## Create the service

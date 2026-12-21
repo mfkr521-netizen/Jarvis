@@ -18,7 +18,7 @@ import type { ManagedAgent } from './api';
 import { isEmbedOnlyModel } from './model-capabilities';
 import { serializeToolCallArguments } from './tool-call';
 
-export const DEFAULT_CHAT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
 
 export interface CachedConnector {
   connector_id: string;

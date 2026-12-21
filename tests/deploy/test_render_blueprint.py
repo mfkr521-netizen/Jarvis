@@ -35,13 +35,13 @@ def test_render_selects_cloud_engine_through_the_serve_cli() -> None:
         "--engine",
         "cloud",
         "--model",
-        "gemini-2.5-flash",
+        "gemini-3.5-flash-lite",
     ]
     parsed = serve.make_context("serve", args[2:])
     assert parsed.params["host"] == "0.0.0.0"
     assert parsed.params["port"] == 10000
     assert parsed.params["engine_key"] == "cloud"
-    assert parsed.params["model_name"] == "gemini-2.5-flash"
+    assert parsed.params["model_name"] == "gemini-3.5-flash-lite"
     assert "OPENJARVIS_ENGINE" not in _env_vars(service)
     assert _env_vars(service)["PORT"] == {"key": "PORT", "value": "10000"}
     assert service["buildCommand"] == "bash deploy/render/build.sh"

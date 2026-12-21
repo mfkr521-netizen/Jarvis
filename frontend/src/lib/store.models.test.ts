@@ -46,10 +46,10 @@ describe('setModels', () => {
 
     useAppStore.getState().setModels([
       model('nvidia/nemotron'),
-      model('gemini-2.5-flash'),
+      model('gemini-3.5-flash-lite'),
     ]);
 
-    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+    expect(useAppStore.getState().selectedModel).toBe('gemini-3.5-flash-lite');
   });
 
   it('prefers Gemini Flash over a stale saved model preference', async () => {
@@ -61,10 +61,10 @@ describe('setModels', () => {
 
     useAppStore.getState().setModels([
       model('nvidia/nemotron'),
-      model('gemini-2.5-flash'),
+      model('gemini-3.5-flash-lite'),
     ]);
 
-    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+    expect(useAppStore.getState().selectedModel).toBe('gemini-3.5-flash-lite');
   });
 
   it('replaces an already selected NVIDIA model with Gemini Flash', async () => {
@@ -73,10 +73,10 @@ describe('setModels', () => {
     useAppStore.getState().setSelectedModel('nvidia/nemotron');
     useAppStore.getState().setModels([
       model('nvidia/nemotron', 'nim'),
-      model('gemini-2.5-flash'),
+      model('gemini-3.5-flash-lite'),
     ]);
 
-    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+    expect(useAppStore.getState().selectedModel).toBe('gemini-3.5-flash-lite');
   });
 
   it('does not expose NVIDIA NIM models as selectable chat models', async () => {
@@ -84,13 +84,13 @@ describe('setModels', () => {
 
     useAppStore.getState().setModels([
       model('meta/llama-3.1-70b', 'nim'),
-      model('gemini-2.5-flash'),
+      model('gemini-3.5-flash-lite'),
     ]);
 
     expect(useAppStore.getState().models.map((m) => m.id)).toEqual([
-      'gemini-2.5-flash',
+      'gemini-3.5-flash-lite',
     ]);
-    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+    expect(useAppStore.getState().selectedModel).toBe('gemini-3.5-flash-lite');
   });
 
   it('clears a missing selection when no chat fallback exists', async () => {

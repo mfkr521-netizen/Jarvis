@@ -1079,6 +1079,19 @@ BUILTIN_MODELS: List[ModelSpec] = [
     # Cloud models — Google
     # -----------------------------------------------------------------------
     ModelSpec(
+        model_id="gemini-3.5-flash-lite",
+        name="Gemini 3.5 Flash Lite",
+        parameter_count_b=0.0,
+        context_length=1000000,
+        supported_engines=("cloud",),
+        provider="google",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "url": "https://ai.google.dev/gemini-api/docs/models",
+        },
+    ),
+    ModelSpec(
         model_id="gemini-2.5-pro",
         name="Gemini 2.5 Pro",
         parameter_count_b=0.0,

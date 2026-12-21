@@ -162,6 +162,12 @@ class TestCloudModelSpecs:
         assert spec.provider == "google"
         assert spec.context_length == 1000000
 
+    def test_gemini_35_flash_lite_provider(self) -> None:
+        spec = _get_spec("gemini-3.5-flash-lite")
+        assert spec.provider == "google"
+        assert spec.requires_api_key is True
+        assert spec.context_length == 1000000
+
     def test_gemini_3_pro_provider(self) -> None:
         spec = _get_spec("gemini-3-pro")
         assert spec.provider == "google"
@@ -293,6 +299,7 @@ class TestModelDiscovery:
             "claude-haiku-4-5",
             "gemini-2.5-pro",
             "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
             "gemini-3-pro",
             "gemini-3-flash",
         }

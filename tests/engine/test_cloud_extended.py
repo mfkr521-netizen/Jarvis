@@ -606,6 +606,8 @@ class TestCloudModelDiscovery:
         engine._google_client = mock.MagicMock()
         models = engine.list_models()
         assert set(models) == set(_GOOGLE_MODELS)
+        assert "gemini-3.5-flash-lite" in models
+        assert "gemini-2.5-flash" not in models
         # No OpenAI or Anthropic models
         for m in _OPENAI_MODELS:
             assert m not in models
