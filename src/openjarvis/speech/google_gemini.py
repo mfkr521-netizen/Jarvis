@@ -21,7 +21,7 @@ except ImportError:
     types = None
 
 
-_STT_MODEL = "gemini-2.5-flash"
+_STT_MODEL = "gemini-3.5-flash-lite"
 _TTS_MODEL = "gemini-2.5-flash-preview-tts"
 _DEFAULT_VOICE = "Kore"
 _AUDIO_MIME_TYPES = {

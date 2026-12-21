@@ -67,7 +67,7 @@ def test_gemini_stt_uses_existing_key_and_transcribes_audio(monkeypatch):
     assert backend.health()
     assert result.text == "hello there"
     call = client.calls[0]
-    assert call["model"] == "gemini-2.5-flash"
+    assert call["model"] == "gemini-3.5-flash-lite"
     assert call["contents"][0].mime_type == "audio/webm"
     assert call["contents"][0].data == b"audio"
     assert "language is en" in call["contents"][1]
