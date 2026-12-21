@@ -482,6 +482,8 @@ export function CommandPalette() {
                   && serverInfo?.engine.toLowerCase() === 'cloud'
                   && serverInfo.model.startsWith('gemini-');
                 const hasKey = hasSavedKey || hasServerKey || !!key.trim();
+                const canSelectModels = hasKey
+                  || (!desktopKeyStorage && provider.envKey === 'GEMINI_API_KEY');
                 const isVisible = showKeys[provider.envKey];
                 const isSaving = savingKey === provider.envKey;
 
@@ -531,8 +533,13 @@ export function CommandPalette() {
                     </div>
 
                     {/* Models for this provider (only show if key is set) */}
-                    {hasKey && (
+                    {canSelectModels && (
                       <div className="ml-5 flex flex-col gap-1">
+                        {!hasKey && (
+                          <div className="text-[10px] mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
+                            Selection is available; chat requires GEMINI_API_KEY configured on the server.
+                          </div>
+                        )}
                         {provider.models.map((model) => {
                           const isActive = model.id === selectedModel;
                           return (
