@@ -95,6 +95,16 @@ def test_google_auth_is_disabled_until_multiuser_flag(monkeypatch, tmp_path):
     assert client.get("/api/auth/google/start").status_code == 404
 
 
+def test_auth_session_is_never_cached(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+
+    response = client.get("/api/auth/session")
+
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    assert response.headers["vary"] == "Cookie"
+
+
 def test_google_auth_allows_api_key_without_account_session(monkeypatch, tmp_path):
     client = _enable_google_auth(monkeypatch, tmp_path)
 

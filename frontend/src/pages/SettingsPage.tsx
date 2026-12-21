@@ -305,7 +305,7 @@ export function SettingsPage() {
   useEffect(() => {
     if (isTauri()) return;
     let active = true;
-    fetch('/api/auth/session', { credentials: 'same-origin' })
+    fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
       .then(async (response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(`Authentication check failed (${response.status})`);

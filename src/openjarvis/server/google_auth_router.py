@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from openjarvis.server.auth_sessions import (
     SESSION_COOKIE,
@@ -75,12 +75,20 @@ def create_google_auth_router(api_key: str) -> APIRouter:
             if enabled
             else None
         )
-        return {
+        payload = {
             "enabled": enabled,
             "authenticated": identity is not None,
             "email": identity["email"] if identity else None,
             "subject": identity["sub"] if identity else None,
         }
+        return JSONResponse(
+            payload,
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+                "Pragma": "no-cache",
+                "Vary": "Cookie",
+            },
+        )
 
     @router.get("/google/start")
     async def google_start(request: Request) -> Response:
