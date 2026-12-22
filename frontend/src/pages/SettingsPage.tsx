@@ -156,7 +156,7 @@ function ApiKeyInput({
         onBlur={() => { if (value.trim()) void save(value); }}
         placeholder={hasKey ? (desktopKeyStorage ? 'Saved in secure storage' : 'Saved by local server') : placeholder}
         disabled={!canManage}
-        className="w-48 px-2 py-1 rounded text-xs"
+        className="w-full sm:w-48 px-2 py-1 rounded text-xs"
         style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }} />
       {hasKey && (
         <button
@@ -223,14 +223,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function SettingRow({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between py-3" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-      <div className="min-w-0">
+    <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+      <div className="min-w-0 w-full sm:flex-1">
         <div className="text-sm" style={{ color: 'var(--color-text)' }}>{label}</div>
         {description && (
           <div className="text-xs mt-0.5 break-words" style={{ color: 'var(--color-text-tertiary)' }}>{description}</div>
         )}
       </div>
-      <div>{children}</div>
+      <div className="min-w-0 w-full sm:w-auto sm:shrink-0">{children}</div>
     </div>
   );
 }
@@ -638,7 +638,7 @@ export function SettingsPage() {
                 value={settings.apiUrl}
                 onChange={(e) => { updateSettings({ apiUrl: e.target.value }); showSaved(); }}
                 placeholder="http://localhost:8000"
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   color: 'var(--color-text)',
@@ -656,7 +656,7 @@ export function SettingsPage() {
                 onChange={(e) => { updateSettings({ apiKey: e.target.value }); showSaved(); }}
                 placeholder="OPENJARVIS_API_KEY"
                 autoComplete="off"
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   color: 'var(--color-text)',
