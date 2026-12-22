@@ -67,6 +67,9 @@ export function Sidebar() {
     { path: '/settings', icon: Settings, label: 'Settings' },
     { path: '/get-started', icon: Rocket, label: 'Get Started' },
   ];
+  const visibleNavItems = isJarvizAndroid
+    ? [navItems[0], navItems[5], ...navItems.slice(1, 5), navItems[6]]
+    : navItems;
 
   return (
     <>
@@ -203,8 +206,17 @@ export function Sidebar() {
           </div>
 
           {/* Bottom nav */}
-          <nav className="px-2 pb-3 pt-2 flex flex-col gap-0.5" style={{ borderTop: '1px solid var(--color-border)' }}>
-            {navItems.map((item) => {
+          <nav
+            className="shrink-0 px-2 pb-3 pt-2 flex flex-col gap-0.5"
+            style={{
+              borderTop: '1px solid var(--color-border)',
+              maxHeight: isJarvizAndroid ? '50%' : undefined,
+              overflowY: isJarvizAndroid ? 'auto' : undefined,
+              overscrollBehavior: isJarvizAndroid ? 'contain' : undefined,
+              paddingBottom: isJarvizAndroid ? 'max(12px, env(safe-area-inset-bottom))' : undefined,
+            }}
+          >
+            {visibleNavItems.map((item) => {
               const isActive = location.pathname === item.path;
               return (
                 <button

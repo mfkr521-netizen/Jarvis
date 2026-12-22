@@ -38,4 +38,21 @@ describe('streamChat authentication errors', () => {
       'Settings → Connection → API key',
     );
   });
+
+  it('explains Android network and CORS failures', async () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'appassets.androidplatform.net' },
+    });
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { streamChat } = await import('./sse');
+    const stream = streamChat({
+      model: 'gemini-2.5-flash',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: true,
+    });
+
+    await expect(stream.next()).rejects.toThrow(
+      'If the address works in a browser but not in Android, allow https://appassets.androidplatform.net in the server CORS settings',
+    );
+  });
 });

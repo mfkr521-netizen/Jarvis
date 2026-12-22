@@ -19,12 +19,26 @@ export async function* streamChat(
   request: ChatRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<SSEEvent> {
-  const response = await apiFetch('/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...timeZoneHeaders() },
-    body: JSON.stringify(request),
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await apiFetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...timeZoneHeaders() },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch (error) {
+    if (
+      error instanceof TypeError
+      && typeof window !== 'undefined'
+      && window.location.hostname === 'appassets.androidplatform.net'
+    ) {
+      throw new Error(
+        'Cannot reach the Jarvis server. Check the API address and internet connection. If the address works in a browser but not in Android, allow https://appassets.androidplatform.net in the server CORS settings.',
+      );
+    }
+    throw error;
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);
