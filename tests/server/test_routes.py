@@ -1569,6 +1569,63 @@ class TestChatAttachments:
         assert response.status_code == 503
         assert response.json()["detail"] == "No Gemini API key is configured"
 
+    def test_image_generation_falls_back_to_gemini_image_model(self):
+        from types import SimpleNamespace
+
+        from openjarvis.server.routes import _generate_image_with_fallback
+
+        class ModelNotFound(Exception):
+            code = 404
+
+        models = MagicMock()
+        models.generate_images.side_effect = ModelNotFound("NOT_FOUND")
+        models.generate_content.return_value = SimpleNamespace(
+            candidates=[
+                SimpleNamespace(
+                    content=SimpleNamespace(
+                        parts=[
+                            SimpleNamespace(
+                                inline_data=SimpleNamespace(
+                                    data=b"generated-image",
+                                    mime_type="image/webp",
+                                )
+                            )
+                        ]
+                    )
+                )
+            ]
+        )
+        client = SimpleNamespace(models=models)
+        types = SimpleNamespace(
+            GenerateImagesConfig=MagicMock(),
+            GenerateContentConfig=MagicMock(),
+        )
+
+        image, mime_type = _generate_image_with_fallback(client, types, "A sunrise")
+
+        assert image == b"generated-image"
+        assert mime_type == "image/webp"
+        models.generate_content.assert_called_once()
+        assert (
+            models.generate_content.call_args.kwargs["model"]
+            == "gemini-2.5-flash-image"
+        )
+
+    def test_image_generation_does_not_fallback_on_other_errors(self):
+        from types import SimpleNamespace
+
+        from openjarvis.server.routes import _generate_image_with_fallback
+
+        models = MagicMock()
+        models.generate_images.side_effect = RuntimeError("quota exceeded")
+        client = SimpleNamespace(models=models)
+        types = SimpleNamespace(GenerateImagesConfig=MagicMock())
+
+        with pytest.raises(RuntimeError, match="quota exceeded"):
+            _generate_image_with_fallback(client, types, "A sunrise")
+
+        models.generate_content.assert_not_called()
+
 
 class TestModelsEndpoint:
     def test_local_gpt_oss_is_listed_alongside_other_local_models(self):
