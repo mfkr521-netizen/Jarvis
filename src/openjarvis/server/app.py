@@ -570,8 +570,10 @@ def create_app(
                     pass
 
     from openjarvis.server.google_auth_router import create_google_auth_router
+    from openjarvis.server.sync_router import create_sync_router
 
     app.include_router(create_google_auth_router(api_key))
+    app.include_router(create_sync_router())
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
