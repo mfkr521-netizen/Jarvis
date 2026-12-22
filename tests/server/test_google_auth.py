@@ -14,6 +14,7 @@ from openjarvis.server import google_auth_router
 from openjarvis.server.auth_middleware import AuthMiddleware, authenticate_websocket
 from openjarvis.server.auth_sessions import issue_session, verify_session
 from openjarvis.server.tenant_middleware import TenantContextMiddleware
+from openjarvis.server.sync_router import create_sync_router
 
 _API_KEY = "test-openjarvis-key"
 
@@ -31,6 +32,7 @@ def _enable_google_auth(monkeypatch, tmp_path):
     )
     app = FastAPI()
     app.include_router(google_auth_router.create_google_auth_router(_API_KEY))
+    app.include_router(create_sync_router())
     app.add_middleware(AuthMiddleware, api_key=_API_KEY)
     app.add_middleware(TenantContextMiddleware, api_key=_API_KEY)
     app.state.config = SimpleNamespace(
@@ -103,6 +105,43 @@ def test_auth_session_is_never_cached(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert "no-store" in response.headers["cache-control"]
     assert response.headers["vary"] == "Cookie"
+
+
+def test_cross_device_sync_requires_google_session(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+
+    response = client.get("/api/sync/state")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Google sign-in required"
+
+
+def test_cross_device_sync_round_trips_account_state(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    session = issue_session("google-user-sync", "sync@example.com", _API_KEY)
+    client.cookies.set("openjarvis_session", session)
+
+    put = client.put(
+        "/api/sync/state",
+        json={
+            "version": 1,
+            "settings": {"theme": "dark", "fontSize": "large"},
+            "conversations": {
+                "chat-1": {"id": "chat-1", "title": "Synced chat", "messages": []}
+            },
+            "activeId": "chat-1",
+            "updatedAt": "2026-12-22T06:30:00Z",
+        },
+    )
+
+    assert put.status_code == 200
+    assert put.json()["revision"] == 1
+    assert put.headers["cache-control"] == "no-store"
+
+    get = client.get("/api/sync/state")
+    assert get.status_code == 200
+    assert get.json()["state"]["settings"]["theme"] == "dark"
+    assert get.json()["state"]["activeId"] == "chat-1"
 
 
 def test_google_auth_allows_api_key_without_account_session(monkeypatch, tmp_path):

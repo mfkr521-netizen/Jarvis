@@ -18,8 +18,14 @@ import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
 import { AndroidConnectScreen } from './components/AndroidConnectScreen';
+import { startCrossDeviceSync } from './lib/sync';
 
 export default function App() {
+  useEffect(() => {
+    let stop = () => {};
+    void startCrossDeviceSync().then((cleanup) => { stop = cleanup; });
+    return () => stop();
+  }, []);
   const [setupDone, setSetupDone] = useState(!isTauri());
   const [mobileConnectSkipped, setMobileConnectSkipped] = useState(() => localStorage.getItem('jarviz-connect-skipped') === '1');
   const isJarvizAndroid = typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
