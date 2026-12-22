@@ -1,0 +1,164 @@
+name: JARVIZ Android APK
+
+run-name: Build JARVIZ Android APK (${{ github.ref_name }})
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'android/**'
+      - 'frontend/**'
+      - 'src/openjarvis/server/app.py'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarviz-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build APK and ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set npm version required by the frontend
+        run: npm install --global npm@11.19.0
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Build mobile frontend assets
+        working-directory: frontend
+        env:
+          OPENJARVIS_ANDROID_BUILD: '1'
+        run: npm run build
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # GitHub-hosted Ubuntu runners already include Android command-line
+      # tools. Avoid setup-android@v3 here: its legacy "tools" package request
+      # fails because that package no longer exists in Google's SDK repo.
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$SDK_ROOT" ]]; then
+            echo "::error::Android SDK directory not found: $SDK_ROOT"
+            exit 1
+          fi
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::Android sdkmanager was not found in $SDK_ROOT"
+            exit 1
+          fi
+
+          SDKMANAGER_DIR="$(dirname "$SDKMANAGER")"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDKMANAGER_DIR" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: false
+
+      - name: Build debug APK
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GRADLE_OPTS="-Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
+          LOG_FILE="${RUNNER_TEMP:-/tmp}/android-gradle-build.log"
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3"
+            GRADLE_ARGS=(--no-daemon --stacktrace --max-workers=2)
+            if [[ "$attempt" -gt 1 ]]; then
+              GRADLE_ARGS+=(--refresh-dependencies)
+            fi
+            if gradle "${GRADLE_ARGS[@]}" :app:assembleDebug 2>&1 | tee "$LOG_FILE"; then
+              exit 0
+            fi
+            if ! grep -Eiq '429|Too Many Requests|status code 5[0-9]{2}|HTTP response code: 5[0-9]{2}|Connection reset|Connection timed out|Read timed out|UnknownHostException|Temporary failure|Could not GET' "$LOG_FILE"; then
+              echo "Gradle build failed for a non-transient reason; not retrying."
+              exit 1
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "Dependency download was rate-limited or incomplete; retrying after a pause..."
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
+
+      - name: Package APK as ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          mkdir -p release
+          cp "$APK" release/JARVIZ-AI-debug.apk
+          (
+            cd release
+            sha256sum JARVIZ-AI-debug.apk > SHA256SUMS.txt
+            zip -9 JARVIZ-AI-Android.zip JARVIZ-AI-debug.apk SHA256SUMS.txt
+          )
+
+      - name: Upload APK and ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIZ-AI-Android
+          path: |
+            release/JARVIZ-AI-debug.apk
+            release/JARVIZ-AI-Android.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Add download instructions to job summary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## JARVIZ Android build completed"
+            echo ""
+            echo "- APK: JARVIZ-AI-debug.apk"
+            echo "- ZIP containing APK: JARVIZ-AI-Android.zip"
+            echo ""
+            echo "Download the JARVIZ-AI-Android artifact from this workflow run."
+          } >> "$GITHUB_STEP_SUMMARY"
