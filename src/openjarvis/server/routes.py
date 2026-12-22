@@ -37,6 +37,60 @@ from openjarvis.server.models import (
 
 router = APIRouter()
 
+_IMAGEN_MODEL = "imagen-4.0-fast-generate-001"
+_GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
+
+
+def _is_model_unavailable(exc: Exception) -> bool:
+    status_code = getattr(exc, "code", None)
+    if callable(status_code):
+        status_code = status_code()
+    message = str(exc).upper()
+    return status_code == 404 or "NOT_FOUND" in message or "NOT FOUND" in message
+
+
+def _generate_image_with_fallback(
+    client: Any,
+    types: Any,
+    prompt: str,
+) -> tuple[bytes, str]:
+    try:
+        response = client.models.generate_images(
+            model=_IMAGEN_MODEL,
+            prompt=prompt,
+            config=types.GenerateImagesConfig(number_of_images=1),
+        )
+        generated = response.generated_images[0].image
+        image_bytes = generated.image_bytes
+        mime_type = getattr(generated, "mime_type", None) or "image/png"
+    except Exception as exc:
+        if not _is_model_unavailable(exc):
+            raise
+
+        response = client.models.generate_content(
+            model=_GEMINI_IMAGE_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
+        )
+        image_bytes = None
+        mime_type = "image/png"
+        for candidate in response.candidates or []:
+            for part in candidate.content.parts or []:
+                inline_data = getattr(part, "inline_data", None)
+                data = getattr(inline_data, "data", None)
+                if data:
+                    image_bytes = data
+                    mime_type = getattr(inline_data, "mime_type", None) or mime_type
+                    break
+            if image_bytes:
+                break
+
+    if not image_bytes:
+        raise RuntimeError("Image provider returned no image")
+    if isinstance(image_bytes, str):
+        image_bytes = base64.b64decode(image_bytes)
+    return image_bytes, mime_type
+
 
 def _to_messages(chat_messages) -> list[Message]:
     """Convert Pydantic ChatMessage objects to core Message objects."""
@@ -157,23 +211,15 @@ async def generate_image(request: Request):
     if not api_key:
         raise HTTPException(status_code=503, detail="No Gemini API key is configured")
 
-    def _generate() -> bytes:
+    def _generate() -> tuple[bytes, str]:
         from google import genai
         from google.genai import types
 
         client = genai.Client(api_key=api_key)
-        response = client.models.generate_images(
-            model="imagen-4.0-fast-generate-001",
-            prompt=prompt,
-            config=types.GenerateImagesConfig(number_of_images=1),
-        )
-        generated = response.generated_images[0].image.image_bytes
-        if not generated:
-            raise RuntimeError("Image provider returned no image")
-        return generated
+        return _generate_image_with_fallback(client, types, prompt)
 
     try:
-        image_bytes = await asyncio.to_thread(_generate)
+        image_bytes, mime_type = await asyncio.to_thread(_generate)
     except ImportError as exc:
         raise HTTPException(
             status_code=503, detail="Google image generation dependencies are missing"
@@ -187,7 +233,7 @@ async def generate_image(request: Request):
         ) from exc
 
     return {
-        "mime_type": "image/png",
+        "mime_type": mime_type,
         "image": base64.b64encode(image_bytes).decode("ascii"),
     }
 
